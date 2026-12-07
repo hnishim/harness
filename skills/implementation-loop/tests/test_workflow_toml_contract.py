@@ -313,6 +313,7 @@ assert execution_client.get("source") == "current_execution_client"
 assert execution_client.get("allowed") == ["codex", "chatgpt"]
 assert execution_client.get("on_unknown") == "stay"
 planning_selection = table(table(data, "planning"), "selection")
+assert planning_selection.get("on_unknown_capability") == "stay"
 assert planning_selection.get("codex") == ["same_task_subagent", "stay"]
 assert planning_selection.get("chatgpt") == [
     "dedicated_planner", "parent_if_capabilities", "stay",
@@ -335,7 +336,7 @@ def select_planner(
     client: str | None,
     *,
     same_task_subagent_available: bool,
-    dedicated_planner_available: bool,
+    dedicated_planner_available: bool | None,
     required_capabilities_available: bool | None,
 ) -> str:
     if client not in execution_client["allowed"]:
@@ -343,10 +344,16 @@ def select_planner(
     for choice in planning_selection[client]:
         if choice == "same_task_subagent" and same_task_subagent_available:
             return choice
-        if choice == "dedicated_planner" and dedicated_planner_available:
-            return choice
-        if choice == "parent_if_capabilities" and required_capabilities_available is True:
-            return choice
+        if choice == "dedicated_planner":
+            if dedicated_planner_available is None:
+                return planning_selection["on_unknown_capability"]
+            if dedicated_planner_available is True:
+                return choice
+        if choice == "parent_if_capabilities":
+            if required_capabilities_available is None:
+                return planning_selection["on_unknown_capability"]
+            if required_capabilities_available is True:
+                return choice
         if choice == "stay":
             return choice
     fail("planning selection has no stopping rule")
@@ -453,6 +460,14 @@ assert select_planner(
     "chatgpt", same_task_subagent_available=False,
     dedicated_planner_available=False, required_capabilities_available=True,
 ) == "parent_if_capabilities"
+assert select_planner(
+    "chatgpt", same_task_subagent_available=False,
+    dedicated_planner_available=None, required_capabilities_available=True,
+) == "stay"
+assert select_planner(
+    "chatgpt", same_task_subagent_available=False,
+    dedicated_planner_available=False, required_capabilities_available=None,
+) == "stay"
 assert select_planner(
     "chatgpt", same_task_subagent_available=False,
     dedicated_planner_available=False, required_capabilities_available=False,
