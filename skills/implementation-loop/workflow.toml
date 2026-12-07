@@ -165,8 +165,18 @@ allow_new_thread = false
 on_unknown_provenance = "stay"
 
 [independent_reviewer.selection]
-local = ["independent_subagent", "current_if_not_creator", "stay"]
-remote = ["current_if_not_creator", "stay"]
+codex = ["same_task_subagent", "stay"]
+chatgpt = ["independent_execution", "current_if_not_creator", "stay"]
+
+[execution_client]
+source = "current_execution_client"
+allowed = ["codex", "chatgpt"]
+on_unknown = "stay"
+
+[planning.selection]
+on_unknown_capability = "stay"
+codex = ["same_task_subagent", "stay"]
+chatgpt = ["dedicated_planner", "parent_if_capabilities", "stay"]
 
 [capabilities]
 linear_read = "runtime"

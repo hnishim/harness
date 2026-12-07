@@ -2,13 +2,15 @@
 
 ## Planning
 
-Local Planning（`local`）では、Repository-aware Planの初回作成は必ずSol Plannerへ委譲します。Repository-aware Planの改訂も必ずSol Plannerへ委譲します。Sol Plannerを利用できない場合は、親エージェントによる作成・改訂へフォールバックしません。
+実際の実行クライアントを `workflow.toml[execution_client]` で確認します。起票端末、OS、ホストの場所、Git backendや単一の連携機能の有無からクライアントを推定しません。クライアントを判定できない場合は `stay` で停止します。
 
-Remote Planning（`remote`）では、専用Plannerへ委譲できる場合はそれを優先します。専用Plannerを利用できない環境では、`workflow.toml[actions.planning]` が要求する `linear_read`・`linear_write`・`repository_read` 能力を確認した親エージェントがPlanを初回作成・改訂できます。委譲を試して失敗したことだけでは、専用Planner能力がないとは判断しません。必要な能力や情報が不足する場合は、既存の能力不足時の規則に従って停止します。
+Codexでは、Mac／クラウドのどちらでもRepository-aware Planの初回作成と改訂を同じCodexタスク内のSol Plannerへ委譲します。Plannerが利用できない場合は親による作成・改訂へフォールバックせず停止します。
 
-Localでは、親エージェントはRepository-aware Planを直接作成しないものとし、Repository-aware Planを直接改訂しないものとします。Remoteで親エージェントがPlanを作成・改訂した場合も、作成した同一実行による自己レビュー・自己承認は禁止します。独立Plan Reviewは維持し、Reviewerを確保できない場合は既存のPlan Review Statusで停止します。
+ChatGPTでは専用Plannerを利用できると確認できた場合に優先します。専用Plannerが利用できない場合は、利用不能を確認できたときに限り、`workflow.toml[actions.planning]` が要求する `linear_read`・`linear_write`・`repository_read` 能力を親エージェントがすべて満たすときに、親がPlanを作成・改訂できます。専用Plannerまたは必須能力の利用可否が不明なら `workflow.toml[planning.selection].on_unknown_capability` に従って停止します。委譲を試して失敗したことだけでは、能力がないとは判断しません。
 
-PlannerはPlan案の範囲、実施項目、Test decision、テスト／検証戦略、未確認事項を整理します。親エージェントはRepositoryとの整合、受入条件、Plan hashとbindingを検証し、Linearへの保存、Status・Assignee、承認と遷移を管理します。PlannerはファイルやLinearを変更せず、Statusやbindingを決定しません。BLOCKEDまたは未解決の人間判断をPLAN_READY／Plan readyとして扱いません。Localで人間判断が解決した後のPlan改訂も、Sol Plannerへ委任します。
+Plan Reviewでは、成果物を作成した実行と独立した読み取り専用Reviewerを使います。Codexでは同じタスク内の独立サブエージェントを使い、利用できない場合は停止します。ChatGPTでは利用可能と確認した独立実行を優先し、それが使えない場合に限り、成果物の作成者と現在の実行が異なると確認できるReviewerを使います。独立性、作成者、成果物の由来が不明な場合は停止し、自己レビューや自己承認へ切り替えません。経路と停止条件は `workflow.toml[independent_reviewer]` に従います。
+
+PlannerはPlan案の範囲、実施項目、Test decision、テスト／検証戦略、未確認事項を整理します。親エージェントはRepositoryとの整合、受入条件、Plan hashとbindingを検証し、Linearへの保存、Status・Assignee、承認と遷移を管理します。PlannerはファイルやLinearを変更せず、Statusやbindingを決定しません。BLOCKEDまたは未解決の人間判断をPLAN_READY／Plan readyとして扱いません。人間判断が解決した後のCodex Plan改訂も、同じタスク内のPlannerへ委譲します。
 
 Descriptionは課題の要点だけを保持します。詳細Planは `artifact_key: plan` を持つ、更新可能な1件のコメントに保存します。既存Planがあれば同じコメントIDを更新します。
 

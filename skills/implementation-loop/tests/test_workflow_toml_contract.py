@@ -305,33 +305,77 @@ for action_name in ("test_implementation", "implementation"):
     action = require_mapping(actions.get(action_name), f"actions.{action_name}")
     required = set(require_list(action.get("required_capabilities"), f"{action_name}.required_capabilities"))
     assert "repository_write" in required and "local_git" not in required
-# HIR-302: review routing is contract-driven, independent, read-only, and
-# never creates a new conversation. Exercise the selection order as scenarios.
+# HIR-465: Planning and review routing follow the actual execution client,
+# independently of host location and Git backend. Cloud and ChatGPT cases below
+# are simulated contract inputs, not claims about those live environments.
+execution_client = table(data, "execution_client")
+assert execution_client.get("source") == "current_execution_client"
+assert execution_client.get("allowed") == ["codex", "chatgpt"]
+assert execution_client.get("on_unknown") == "stay"
+planning_selection = table(table(data, "planning"), "selection")
+assert planning_selection.get("on_unknown_capability") == "stay"
+assert planning_selection.get("codex") == ["same_task_subagent", "stay"]
+assert planning_selection.get("chatgpt") == [
+    "dedicated_planner", "parent_if_capabilities", "stay",
+]
+
 reviewer = table(data, "independent_reviewer")
 assert reviewer.get("read_only") is True
 assert reviewer.get("allow_new_thread") is False
 assert reviewer.get("on_unknown_provenance") == "stay"
 reviewer_selection = table(reviewer, "selection")
-assert reviewer_selection.get("local") == [
-    "independent_subagent", "current_if_not_creator", "stay",
+assert reviewer_selection.get("codex") == ["same_task_subagent", "stay"]
+assert reviewer_selection.get("chatgpt") == [
+    "independent_execution", "current_if_not_creator", "stay",
 ]
-assert reviewer_selection.get("remote") == [
-    "current_if_not_creator", "stay",
-]
+assert not ({"local", "remote"} & set(planning_selection))
+assert not ({"local", "remote"} & set(reviewer_selection))
+
+
+def select_planner(
+    client: str | None,
+    *,
+    same_task_subagent_available: bool,
+    dedicated_planner_available: bool | None,
+    required_capabilities_available: bool | None,
+) -> str:
+    if client not in execution_client["allowed"]:
+        return execution_client["on_unknown"]
+    for choice in planning_selection[client]:
+        if choice == "same_task_subagent" and same_task_subagent_available:
+            return choice
+        if choice == "dedicated_planner":
+            if dedicated_planner_available is None:
+                return planning_selection["on_unknown_capability"]
+            if dedicated_planner_available is True:
+                return choice
+        if choice == "parent_if_capabilities":
+            if required_capabilities_available is None:
+                return planning_selection["on_unknown_capability"]
+            if required_capabilities_available is True:
+                return choice
+        if choice == "stay":
+            return choice
+    fail("planning selection has no stopping rule")
 
 
 def select_reviewer(
-    environment: str,
+    client: str | None,
     *,
-    subagent_available: bool,
+    same_task_subagent_available: bool | None,
+    independent_execution_available: bool | None,
     artifact_known: bool,
     creator_known: bool,
     created_in_current_run: bool,
 ) -> str:
+    if client not in execution_client["allowed"]:
+        return execution_client["on_unknown"]
     if not artifact_known or not creator_known:
         return reviewer["on_unknown_provenance"]
-    for choice in reviewer_selection[environment]:
-        if choice == "independent_subagent" and subagent_available:
+    for choice in reviewer_selection[client]:
+        if choice == "same_task_subagent" and same_task_subagent_available:
+            return choice
+        if choice == "independent_execution" and independent_execution_available:
             return choice
         if choice == "current_if_not_creator" and not created_in_current_run:
             return choice
@@ -340,38 +384,129 @@ def select_reviewer(
     fail("review selection has no stopping rule")
 
 
-for created_here in (True, False):
+# Mac and cloud Codex use identical selection because host location is not an
+# input to either selector.
+codex_routes_by_host = {}
+for host_location in ("mac", "cloud"):
+    codex_routes_by_host[host_location] = (
+        select_planner(
+            "codex", same_task_subagent_available=True,
+            dedicated_planner_available=False,
+            required_capabilities_available=True,
+        ),
+        select_reviewer(
+            "codex", same_task_subagent_available=True,
+            independent_execution_available=False, artifact_known=True,
+            creator_known=True, created_in_current_run=True,
+        ),
+    )
+assert codex_routes_by_host == {
+    "mac": ("same_task_subagent", "same_task_subagent"),
+    "cloud": ("same_task_subagent", "same_task_subagent"),
+}
+assert select_reviewer(
+    "codex", same_task_subagent_available=False,
+    independent_execution_available=True, artifact_known=True,
+    creator_known=True, created_in_current_run=True,
+) == "stay"
+
+# GitHub-connector ChatGPT uses an independent execution when available. If
+# unavailable, the current execution qualifies only when it is known not to
+# have created the artifact; same-run authorship or unknown provenance stops.
+assert select_reviewer(
+    "chatgpt", same_task_subagent_available=False,
+    independent_execution_available=True, artifact_known=True,
+    creator_known=True, created_in_current_run=True,
+) == "independent_execution"
+assert select_reviewer(
+    "chatgpt", same_task_subagent_available=False,
+    independent_execution_available=False, artifact_known=True,
+    creator_known=True, created_in_current_run=False,
+) == "current_if_not_creator"
+assert select_reviewer(
+    "chatgpt", same_task_subagent_available=False,
+    independent_execution_available=False, artifact_known=True,
+    creator_known=True, created_in_current_run=True,
+) == "stay"
+for client in (None, "unknown"):
+    assert select_planner(
+        client, same_task_subagent_available=True,
+        dedicated_planner_available=True, required_capabilities_available=True,
+    ) == "stay"
     assert select_reviewer(
-        "local", subagent_available=True, artifact_known=True,
-        creator_known=True, created_in_current_run=created_here,
-    ) == "independent_subagent"
-assert select_reviewer(
-    "local", subagent_available=False, artifact_known=True,
-    creator_known=True, created_in_current_run=False,
-) == "current_if_not_creator"
-assert select_reviewer(
-    "local", subagent_available=False, artifact_known=True,
-    creator_known=True, created_in_current_run=True,
+        client, same_task_subagent_available=True,
+        independent_execution_available=True, artifact_known=True,
+        creator_known=True, created_in_current_run=False,
+    ) == "stay"
+assert select_planner(
+    "codex", same_task_subagent_available=None,
+    dedicated_planner_available=True, required_capabilities_available=True,
 ) == "stay"
-assert select_reviewer(
-    "remote", subagent_available=False, artifact_known=True,
-    creator_known=True, created_in_current_run=False,
-) == "current_if_not_creator"
-assert select_reviewer(
-    "remote", subagent_available=False, artifact_known=True,
-    creator_known=True, created_in_current_run=True,
+
+# Codex never falls back to the parent or a different client-specific route.
+assert select_planner(
+    "codex", same_task_subagent_available=True,
+    dedicated_planner_available=False, required_capabilities_available=True,
+) == "same_task_subagent"
+assert select_planner(
+    "codex", same_task_subagent_available=False,
+    dedicated_planner_available=True, required_capabilities_available=True,
 ) == "stay"
-# Even an accidentally exposed subagent capability does not trigger remote spawn.
-assert select_reviewer(
-    "remote", subagent_available=True, artifact_known=True,
-    creator_known=True, created_in_current_run=True,
+assert select_planner(
+    "chatgpt", same_task_subagent_available=False,
+    dedicated_planner_available=True, required_capabilities_available=False,
+) == "dedicated_planner"
+assert select_planner(
+    "chatgpt", same_task_subagent_available=False,
+    dedicated_planner_available=False, required_capabilities_available=True,
+) == "parent_if_capabilities"
+assert select_planner(
+    "chatgpt", same_task_subagent_available=False,
+    dedicated_planner_available=None, required_capabilities_available=True,
 ) == "stay"
-for environment in ("local", "remote"):
-    for artifact_known, creator_known in ((False, True), (True, False)):
-        assert select_reviewer(
-            environment, subagent_available=True, artifact_known=artifact_known,
-            creator_known=creator_known, created_in_current_run=False,
-        ) == "stay"
+assert select_planner(
+    "chatgpt", same_task_subagent_available=False,
+    dedicated_planner_available=False, required_capabilities_available=None,
+) == "stay"
+assert select_planner(
+    "chatgpt", same_task_subagent_available=False,
+    dedicated_planner_available=False, required_capabilities_available=False,
+) == "stay"
+assert select_planner(
+    "chatgpt", same_task_subagent_available=False,
+    dedicated_planner_available=False, required_capabilities_available=None,
+) == "stay"
+planning_required = set(require_list(
+    table(actions, "planning").get("required_capabilities"),
+    "actions.planning.required_capabilities",
+))
+assert planning_required == {"linear_read", "linear_write", "repository_read"}
+assert evaluate_action_capabilities(
+    actions, "planning", planning_required,
+) == {"result": "run", "missing": []}
+assert evaluate_action_capabilities(
+    actions, "planning", planning_required - {"repository_read"},
+) == {"result": "stay", "missing": ["repository_read"]}
+for artifact_known, creator_known in ((False, True), (True, False)):
+    assert select_reviewer(
+        "chatgpt", same_task_subagent_available=True,
+        independent_execution_available=True, artifact_known=artifact_known,
+        creator_known=creator_known, created_in_current_run=False,
+    ) == "stay"
+
+# Git-backend names are not client-routing keys; the same Codex result applies
+# when either configured backend is used.
+for git_backend in git_backends:
+    assert git_backend in {"local", "remote"}
+    assert select_planner(
+        "codex", same_task_subagent_available=True,
+        dedicated_planner_available=False, required_capabilities_available=True,
+    ) == "same_task_subagent"
+    assert select_reviewer(
+        "codex", same_task_subagent_available=True,
+        independent_execution_available=False, artifact_known=True,
+        creator_known=True, created_in_current_run=True,
+    ) == "same_task_subagent"
 assert "strict_reviewer" in set(require_list(
     table(profiles, "strict").get("required_capabilities"), "strict capabilities",
 ))
@@ -2288,34 +2423,32 @@ for required_pattern in (
 ):
     assert re.search(required_pattern, implementation_contract, re.DOTALL | re.IGNORECASE), required_pattern
 
-# Local Planning delegates semantic Plan construction/refinement to Planner,
-# while the parent retains validation and durable Linear/state responsibilities.
+# Planning delegates semantic Plan construction/refinement by execution
+# client, while the parent retains validation and durable Linear/state duties.
 planning_contract = (
     ROOT / "skills" / "implementation-loop" / "references" / "planning.md"
 ).read_text(encoding="utf-8")
-for required in ("Planner", "local", "Linear", "Status", "Assignee", "BLOCKED"):
+for required in (
+    "Planner", "Codex", "ChatGPT", "Git backend", "Linear", "Status",
+    "Assignee", "BLOCKED",
+):
     assert required in planning_contract, required
 assert re.search(r"Planner.*(?:作成|生成|refine|改訂)", planning_contract, re.DOTALL | re.IGNORECASE)
 assert re.search(
-    r"(?:local Planning|Local Planning).{0,100}(?:Plan|計画).{0,40}(?:作成|生成).{0,40}(?:必ず|常に).{0,60}Planner.{0,30}(?:委譲|委任|任せ)",
+    r"Codex.{0,160}(?:Mac|クラウド).{0,120}(?:Plan|計画).{0,100}(?:同じ|同一).{0,60}(?:タスク|実行).{0,60}(?:Planner|計画担当)",
     planning_contract,
     re.DOTALL | re.IGNORECASE,
-), "local Planning must always delegate Plan creation to Planner"
+), "Codex must use the same-task Planner on Mac and in the cloud"
 assert re.search(
-    r"(?:local Planning|Local Planning).{0,100}(?:Plan|計画).{0,40}(?:改訂|更新|refine).{0,40}(?:必ず|常に).{0,60}Planner.{0,30}(?:委譲|委任|任せ)",
+    r"ChatGPT.{0,160}(?:専用Planner|専用計画担当).{0,120}(?:ない場合|なければ).{0,160}(?:能力|capability).{0,120}(?:親|作成)",
     planning_contract,
     re.DOTALL | re.IGNORECASE,
-), "local Planning must always delegate Plan refinement to Planner"
+), "ChatGPT Plan fallback must be guarded by its existing capabilities"
 assert re.search(
-    r"(?:親Agent|親エージェント).{0,100}(?:Repository-aware Plan|Repository.*Plan|Plan.*Repository).{0,40}直接.{0,30}(?:作成|生成).{0,30}(?:しない|行わない|禁止)",
+    r"独立性.{0,160}(?:不明|満たせない).{0,160}(?:停止|stay)",
     planning_contract,
     re.DOTALL | re.IGNORECASE,
-), "the parent must not directly create the Repository-aware Plan"
-assert re.search(
-    r"(?:親Agent|親エージェント).{0,100}(?:Repository-aware Plan|Repository.*Plan|Plan.*Repository).{0,40}直接.{0,30}(?:改訂|更新|refine).{0,30}(?:しない|行わない|禁止)",
-    planning_contract,
-    re.DOTALL | re.IGNORECASE,
-), "the parent must not directly refine the Repository-aware Plan"
+), "review must stop when independence is unknown or unavailable"
 assert re.search(
     r"(?:親Agent|親エージェント).*(?:検証|hash|binding|Linear|Status|Assignee)",
     planning_contract,
@@ -2326,6 +2459,11 @@ assert re.search(
     planning_contract,
     re.DOTALL | re.IGNORECASE,
 )
+
+planner_agent_contract = (ROOT / "agents" / "planner.toml").read_text(encoding="utf-8")
+assert "Codex" in planner_agent_contract
+assert "クラウド" in planner_agent_contract
+assert "local Planning" not in planner_agent_contract
 
 expected_status_graph = {
     "Backlog",
