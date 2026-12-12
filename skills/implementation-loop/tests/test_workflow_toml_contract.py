@@ -250,6 +250,7 @@ actions = table(data, "actions")
 capabilities = table(data, "capabilities")
 modes = table(data, "modes")
 assert "profiles" not in data, "profile selection is removed; independent review remains shared"
+assert "strict_reviewer" not in capabilities, "strict reviewer is not a separate workflow capability"
 bindings = table(data, "bindings")
 invalidation = table(data, "invalidation")
 state_artifacts = table(data, "state_artifacts")

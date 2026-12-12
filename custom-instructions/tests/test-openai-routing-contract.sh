@@ -16,7 +16,6 @@ for required in \
     'Closeでは受入・明示指示・公開先の実状態を照合' \
     'ローカル反映が必要なら実利用まで確認' \
     'Bug/Spike' \
-    'Strict profile' \
     '独立レビュー担当' \
     'Local-only検証' \
     'Git CLIを使用する' \
@@ -95,8 +94,8 @@ if /usr/bin/grep -Fq -- "$obsolete" "$SOURCE"; then
     exit 1
 fi
 
-if /usr/bin/grep -Fq -- 'Strict profile はリモート環境向け差し替え層の対象外' "$SOURCE"; then
-    printf '[ERROR] obsolete environment-based strict exclusion remains\n' >&2
+if /usr/bin/grep -Eq -- 'Strict profile|strict_reviewer|mode/profile' "$SOURCE"; then
+    printf '[ERROR] profile-specific routing remains in global instructions\n' >&2
     exit 1
 fi
 
