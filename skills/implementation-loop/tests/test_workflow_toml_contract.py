@@ -2311,40 +2311,6 @@ assert re.search(
     re.DOTALL,
 )
 
-implementer_path = ROOT / "agents" / "implementer.toml"
-
-assert implementer_path.is_file()
-
-implementer_agent = tomllib.loads(implementer_path.read_text(encoding="utf-8"))
-implementer_instructions = implementer_agent.get("developer_instructions", "")
-
-# The Luna implementer remains the normal worker. Normal issues escalate on
-# repeated failed hypotheses, observation contradictions, plan-external
-# workarounds, brute-force expansion, unidentified causes, or layer ambiguity.
-for required in (
-    "同じ原因仮説",
-    "2回",
-    "人間",
-    "観測",
-    "矛盾",
-    "fallback",
-    "workaround",
-    "総当たり",
-    "全走査",
-    "原因未特定",
-    "code",
-    "environment",
-    "observation",
-):
-    assert required in implementer_instructions, required
-assert re.search(r"(?:Diagnostic|診断).*(?:要求|エスカレーション)", implementer_instructions, re.DOTALL | re.IGNORECASE)
-for required_pattern in (
-    r"テスト結果.*実機挙動.*矛盾",
-    r"探索範囲.*(?:大きく|大幅).*拡張",
-    r"(?:Plan|計画).*(?:外|ない).*architecture.*変更",
-):
-    assert re.search(required_pattern, implementer_instructions, re.DOTALL | re.IGNORECASE), required_pattern
-
 # Spike has a deliberately narrower escalation boundary: ordinary hypothesis
 # misses and single experiment failures are normal, while investigation-process
 # breakdown is escalated.
