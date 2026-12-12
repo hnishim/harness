@@ -38,7 +38,7 @@ Planningと独立レビューの経路は、実際の実行クライアントを
 ローカル実行では、SessionStartが受入済みHarnessの実行用設定を `ready` または `updated` と確認できることを開始条件とします。`harness_gate=blocked` の場合は古いHarnessへフォールバックせず、その実装ワークフローを開始しません。リモート実行では、GitHub上の受入済みHarnessを直接取得する従来のルールを維持します。
 
 1. `routes` を参照し、Statusに対応するactionを決める
-2. `actions` と `profiles` を参照し、必要な操作と確認が可能か判断する
+2. `actions` を参照し、必要な操作と確認が可能か判断する
 3. Mode制約を確認する
 4. Planningと独立Reviewerを必要とする各Review工程では現在の実行クライアントを確認し、`workflow.toml` のクライアント別選択表でPlanner／Reviewer経路を決める。Git backendは独立に能力から選ぶ
 5. 各参照文書に従い、対象Issueの状況と成果物の内容を判断する
@@ -71,14 +71,12 @@ Assigneeは履歴上の担当者ではなく、**次に状態を進めるため�
 
 `workflow.toml[next_actor.subscription]` が適用され、永続状態の `subscription_bootstrapped` が未完了なら、Assigneeを一度Humanへ変更してreadbackした後、本来のnext actorへ戻して再度readbackします。この一時的なHuman assignmentは停止判定対象にせず、最終next actorへ戻してreadbackした後に共通の停止・継続判断を行います。両方の更新を確認した後だけ `subscription_bootstrapped: true` をdeliveryへ保存します。完了済みIssueではこの往復を繰り返しません。Linear connectorからsubscriber一覧を直接確認できない場合、その未確認範囲は明示し、Assignee更新の成功だけをSubscription表示の検証済みとは扱いません。
 
-## Mode / profile
+## Mode
 
 - `Bug` Label: bug mode。原因確定前は親Issueを実装へ進めません。常に `Test required`
 - `Spike` Label: spike mode。主成果物はresult
 - 両方ある場合： BLOCKED
 - どちらもない場合： normal
-- `Strict profile`: strict。必要なstrict Reviewer能力がなければレビューStatusを維持して停止
-- それ以外： lightweight
 
 ## 利用可能な操作とGitの実行方法
 
@@ -127,13 +125,14 @@ Statusに対応するactionを `workflow.toml` から選び、次の意味判断
 - Bug: [references/bug.md](references/bug.md)
 - Spike: [references/spike.md](references/spike.md)
 - Close: [references/close.md](references/close.md)
-- Strict profile: [references/strict-profile.md](references/strict-profile.md)
 
 ## 独立レビュー
 
-Plan Review、Test Review、normal + Test not requiredのImplementation Review、Spike Result Reviewは、成果物を作成した実行から独立した読み取り専用Reviewerが行います。同一実行内での自己レビューは禁止します。対象成果物と作成した実行を特定できない場合は、レビュー担当の独立性を推定せず、当該レビューStatusを維持して停止します。レビュアーの環境別選定順序と停止条件は `workflow.toml[independent_reviewer]` に従います。既存のStrict profile追加能力要件は維持します。
+Plan Review、Test Review、normal + Test not requiredのImplementation Review、Spike Result Reviewは、成果物を作成した実行から独立した読み取り専用Reviewerが行います。同一実行内の自己レビューは禁止します。対象成果物と作成実行を特定できない場合は当該レビューStatusを維持して停止します。環境別の選定順序と停止条件は `workflow.toml[independent_reviewer]` に従います。
 
-CodexではMac／クラウドのどちらでも同じタスク内の独立したサブエージェントを使います。利用できない場合は自己レビューや別のユーザー可視チャットへ切り替えず停止します。ChatGPTでは `workflow.toml` のChatGPT向け独立経路だけを使い、作成者・成果物由来または経路の独立性が不明なら停止します。Git backendの種類によってReviewer選択を変えません。
+HIR-490で既存レビュー定義を整理するまで、`profile` 欄の入出力には固定値 `lightweight` を使います。担当選択・判定・状態保存には使いません。
+
+CodexではMac／クラウドのどちらでも同じタスク内の独立したサブエージェントを使い、通常は `plan-reviewer-lightweight`／`reviewer-lightweight` を選びます。利用できない場合は自己レビューや別のユーザー可視チャットへ切り替えず停止します。ChatGPTでは `workflow.toml` のChatGPT向け独立経路だけを使い、作成者・成果物由来または経路の独立性が不明なら停止します。Git backendの種類によってReviewer選択を変えません。
 
 レビュー判定は各参照文書の語彙だけを使います。承認する場合は指摘事項がないこと、変更を要求する場合は具体的な指摘事項があること、BLOCKEDの場合は判断できない具体的な理由があることを必要とします。
 
