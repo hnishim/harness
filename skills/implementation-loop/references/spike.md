@@ -28,7 +28,7 @@ Planには仮説、観測対象、識別条件、終了条件、必要な証拠�
 
 成果物を作成した実行とは独立した読み取り専用のレビュー担当が、最新Plan、result、証拠、対象リポジトリを再取得します。
 
-判定は `DECISION_READY`/`CHANGES_REQUIRED`/`BLOCKED`。
+判定は `DECISION_READY`、`CHANGES_REQUIRED`、`MATERIAL_DEVIATION`、`BLOCKED`。`BUG_INVESTIGATION_RESULT` がある場合、症状と再現が観測事実か、原因仮説と代替仮説を識別する観測、反証根拠、確認した根本原因の因果関係を評価します。証拠が不足する場合や修正成功しか根拠がない場合は `DECISION_READY` にしません。
 
 DECISION_READYではapprovalへ次を保存します。
 
@@ -37,7 +37,7 @@ DECISION_READYではapprovalへ次を保存します。
 
 変更要求とBLOCKEDの理由は、追記専用の履歴に保存します。
 
-Result Reviewの出力はJSON objectのみとし、`phase`、`issue`、`mode`、`test_decision`、`relations_snapshot`、`candidate_commit`、`review_context`、`decision`、`findings`、`blocker`、`approved_tests` を含めます。親から渡された入力契約を保ち、`candidate_commit` と `review_context` はnullにします。判定は `DECISION_READY`、`CHANGES_REQUIRED`、`MATERIAL_DEVIATION`、`BLOCKED`。正判定では指摘を空配列、`blocker` をnullにし、変更要求には `id`、`category`、`evidence`、`impact`、`required_change` を持つ指摘を1件以上含めます。`category` は `acceptance`、`safety`、`bug`、`scope-removal` のいずれかです。BLOCKEDには判断不能の理由を記録します。
+Result Reviewの出力はJSON objectのみとし、`phase`、`issue`、`mode`、`test_decision`、`relations_snapshot`、`candidate_commit`、`review_context`、`decision`、`findings`、`blocker`、`approved_tests` を含めます。`test_decision`、`relations_snapshot`、`candidate_commit`、`review_context`、`approved_tests` はnullにします。正判定では指摘を空配列、`blocker` をnullにし、変更要求には `id`、`category`、`evidence`、`impact`、`required_change` を持つ指摘を1件以上含めます。`category` は `acceptance`、`safety`、`bug`、`scope-removal` のいずれかです。BLOCKEDには判断不能の理由を記録します。
 
 例外診断は観測事実、矛盾、原因区分、識別に必要な最小の実験1〜3件と各実験が区別する仮説、処置を返します。処置は `continue current Plan`、`return to Planning`、`external or Human`、`undetermined` のいずれかです。原因・戻り先が定まらない場合は `undetermined` とし、状態を提案しません。
 
