@@ -4,13 +4,13 @@
 
 実際の実行クライアントを `workflow.toml[execution_client]` で確認します。起票端末、OS、ホストの場所、Git backendや単一の連携機能の有無からクライアントを推定しません。クライアントを判定できない場合は `stay` で停止します。
 
-Codexでは、Mac／クラウドのどちらでもRepository-aware Planの初回作成と改訂を同じCodexタスク内のSol Plannerへ委譲します。Plannerが利用できない場合は親による作成・改訂へフォールバックせず停止します。
+Codexでは、Mac／クラウドのどちらでもRepository-aware Planの初回作成と改訂を同じCodexタスク内の `analyst` へ委譲します。利用できない場合は親による作成・改訂へフォールバックせず停止します。
 
 ChatGPTでは専用Plannerを利用できると確認できた場合に優先します。専用Plannerが利用できない場合は、利用不能を確認できたときに限り、`workflow.toml[actions.planning]` が要求する `linear_read`・`linear_write`・`repository_read` 能力を親エージェントがすべて満たすときに、親がPlanを作成・改訂できます。専用Plannerまたは必須能力の利用可否が不明なら `workflow.toml[planning.selection].on_unknown_capability` に従って停止します。委譲を試して失敗したことだけでは、能力がないとは判断しません。
 
-Plan Reviewでは、成果物を作成した実行と独立した読み取り専用Reviewerを使います。Codexでは同じタスク内の独立サブエージェントを使い、利用できない場合は停止します。ChatGPTでは利用可能と確認した独立実行を優先し、それが使えない場合に限り、成果物の作成者と現在の実行が異なると確認できるReviewerを使います。独立性、作成者、成果物の由来が不明な場合は停止し、自己レビューや自己承認へ切り替えません。経路と停止条件は `workflow.toml[independent_reviewer]` に従います。
+Plan Reviewでは、成果物を作成した実行と独立した読み取り専用Reviewerを使います。Codexでは同じタスク内の独立した `analyst` サブエージェントを使い、利用できない場合は停止します。ChatGPTでは利用可能と確認した独立実行を優先し、それが使えない場合に限り、成果物の作成者と現在の実行が異なると確認できるReviewerを使います。独立性、作成者、成果物の由来が不明な場合は停止し、自己レビューや自己承認へ切り替えません。経路と停止条件は `workflow.toml[independent_reviewer]` に従います。
 
-PlannerはPlan案の範囲、実施項目、Test decision、テスト／検証戦略、未確認事項を整理します。親エージェントはRepositoryとの整合、受入条件、Plan hashとbindingを検証し、Linearへの保存、Status・Assignee、承認と遷移を管理します。PlannerはファイルやLinearを変更せず、Statusやbindingを決定しません。BLOCKEDまたは未解決の人間判断をPLAN_READY／Plan readyとして扱いません。人間判断が解決した後のCodex Plan改訂も、同じタスク内のPlannerへ委譲します。
+計画作成を委任された `analyst` はPlan案の範囲、実施項目、Test decision、テスト／検証戦略、未確認事項を整理します。親エージェントはRepositoryとの整合、受入条件、Plan hashとbindingを検証し、Linearへの保存、Status・Assignee、承認と遷移を管理します。`analyst` はファイルやLinearを変更せず、Statusやbindingを決定しません。BLOCKEDまたは未解決の人間判断をPLAN_READY／Plan readyとして扱いません。人間判断が解決した後のCodex Plan改訂も、同じタスク内の `analyst` へ委譲します。
 
 Descriptionは課題の要点だけを保持します。詳細Planは `artifact_key: plan` を持つ、更新可能な1件のコメントに保存します。既存Planがあれば同じコメントIDを更新します。
 

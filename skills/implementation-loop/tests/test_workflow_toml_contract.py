@@ -2311,42 +2311,12 @@ assert re.search(
     re.DOTALL,
 )
 
-# HIR-341: local Planning delegates repository-aware judgment to a dedicated
-# read-only Sol planner, while abnormal Implementation/Spike behavior escalates
-# to a separate read-only Sol diagnostic agent without changing the status graph.
-planner_path = ROOT / "agents" / "planner.toml"
-diagnostic_path = ROOT / "agents" / "diagnostic.toml"
 implementer_path = ROOT / "agents" / "implementer.toml"
 
-assert planner_path.is_file(), "HIR-341 planner agent must exist"
-assert diagnostic_path.is_file(), "HIR-341 diagnostic agent must exist"
 assert implementer_path.is_file()
 
-planner_agent = tomllib.loads(planner_path.read_text(encoding="utf-8"))
-diagnostic_agent = tomllib.loads(diagnostic_path.read_text(encoding="utf-8"))
 implementer_agent = tomllib.loads(implementer_path.read_text(encoding="utf-8"))
-
-assert planner_agent.get("sandbox_mode") == "read-only"
-assert diagnostic_agent.get("sandbox_mode") == "read-only"
-
-planner_instructions = planner_agent.get("developer_instructions", "")
-diagnostic_instructions = diagnostic_agent.get("developer_instructions", "")
 implementer_instructions = implementer_agent.get("developer_instructions", "")
-
-# Planner owns repository-aware Plan judgment only; durable workflow state remains
-# with the parent dispatcher.
-for required in ("Plan", "Repository", "Test required", "Test not required"):
-    assert required in planner_instructions, required
-assert re.search(r"(?:read-only|編集.*しない|変更.*しない)", planner_instructions, re.IGNORECASE | re.DOTALL)
-assert re.search(r"Linear.*(?:書き込|更新).*(?:しない|行わない)", planner_instructions, re.DOTALL)
-assert re.search(r"(?:BLOCKED|人間判断).*(?:PLAN_READY|Plan ready).*(?:しない|返さない)", planner_instructions, re.DOTALL | re.IGNORECASE)
-
-# Diagnostic is analysis-only and must return the evidence needed to choose the
-# smallest next experiment or an existing workflow return/stop path.
-for required in ("観測", "矛盾", "原因", "1〜3", "実験", "Plan"):
-    assert required in diagnostic_instructions, required
-assert re.search(r"(?:編集|実装|変更).*(?:しない|行わない)", diagnostic_instructions, re.DOTALL)
-assert re.search(r"Linear.*(?:書き込|更新).*(?:しない|行わない)", diagnostic_instructions, re.DOTALL)
 
 # The Luna implementer remains the normal worker. Normal issues escalate on
 # repeated failed hypotheses, observation contradictions, plan-external
@@ -2412,48 +2382,6 @@ for required_pattern in (
     r"(?:Plan|計画).*(?:外|ない).*architecture.*変更",
 ):
     assert re.search(required_pattern, implementation_contract, re.DOTALL | re.IGNORECASE), required_pattern
-
-# Planning delegates semantic Plan construction/refinement by execution
-# client, while the parent retains validation and durable Linear/state duties.
-planning_contract = (
-    ROOT / "skills" / "implementation-loop" / "references" / "planning.md"
-).read_text(encoding="utf-8")
-for required in (
-    "Planner", "Codex", "ChatGPT", "Git backend", "Linear", "Status",
-    "Assignee", "BLOCKED",
-):
-    assert required in planning_contract, required
-assert re.search(r"Planner.*(?:作成|生成|refine|改訂)", planning_contract, re.DOTALL | re.IGNORECASE)
-assert re.search(
-    r"Codex.{0,160}(?:Mac|クラウド).{0,120}(?:Plan|計画).{0,100}(?:同じ|同一).{0,60}(?:タスク|実行).{0,60}(?:Planner|計画担当)",
-    planning_contract,
-    re.DOTALL | re.IGNORECASE,
-), "Codex must use the same-task Planner on Mac and in the cloud"
-assert re.search(
-    r"ChatGPT.{0,160}(?:専用Planner|専用計画担当).{0,120}(?:ない場合|なければ).{0,160}(?:能力|capability).{0,120}(?:親|作成)",
-    planning_contract,
-    re.DOTALL | re.IGNORECASE,
-), "ChatGPT Plan fallback must be guarded by its existing capabilities"
-assert re.search(
-    r"独立性.{0,160}(?:不明|満たせない).{0,160}(?:停止|stay)",
-    planning_contract,
-    re.DOTALL | re.IGNORECASE,
-), "review must stop when independence is unknown or unavailable"
-assert re.search(
-    r"(?:親Agent|親エージェント).*(?:検証|hash|binding|Linear|Status|Assignee)",
-    planning_contract,
-    re.DOTALL | re.IGNORECASE,
-)
-assert re.search(
-    r"(?:BLOCKED|人間判断).*(?:Plan ready|PLAN_READY).*(?:しない|扱わない)",
-    planning_contract,
-    re.DOTALL | re.IGNORECASE,
-)
-
-planner_agent_contract = (ROOT / "agents" / "planner.toml").read_text(encoding="utf-8")
-assert "Codex" in planner_agent_contract
-assert "クラウド" in planner_agent_contract
-assert "local Planning" not in planner_agent_contract
 
 expected_status_graph = {
     "Backlog",

@@ -40,7 +40,7 @@ Planningと独立レビューの経路は、実際の実行クライアントを
 1. `routes` を参照し、Statusに対応するactionを決める
 2. `actions` を参照し、必要な操作と確認が可能か判断する
 3. Mode制約を確認する
-4. Planningと独立Reviewerを必要とする各Review工程では現在の実行クライアントを確認し、`workflow.toml` のクライアント別選択表でPlanner／Reviewer経路を決める。Git backendは独立に能力から選ぶ
+4. Planningと独立Reviewerを必要とする各Review工程では現在の実行クライアントを確認し、`workflow.toml` のクライアント別選択表で担当経路を決める。Codexでは `analyst` を使い、Plan作成とレビューを別の実行コンテキストで起動する。Git backendは独立に能力から選ぶ
 5. 各参照文書に従い、対象Issueの状況と成果物の内容を判断する
 6. 判断が確定したら、`transitions`、`bindings`、`invalidation` に従い、次のStatusと無効にする承認を決める
 7. 書込み直前に受入済みHarnessを再取得し、開始時と同じルールが適用されることを確認する
@@ -130,9 +130,7 @@ Statusに対応するactionを `workflow.toml` から選び、次の意味判断
 
 Plan Review、Test Review、normal + Test not requiredのImplementation Review、Spike Result Reviewは、成果物を作成した実行から独立した読み取り専用Reviewerが行います。同一実行内の自己レビューは禁止します。対象成果物と作成実行を特定できない場合は当該レビューStatusを維持して停止します。環境別の選定順序と停止条件は `workflow.toml[independent_reviewer]` に従います。
 
-HIR-490で既存レビュー定義を整理するまで、`profile` 欄の入出力には固定値 `lightweight` を使います。担当選択・判定・状態保存には使いません。
-
-CodexではMac／クラウドのどちらでも同じタスク内の独立したサブエージェントを使い、通常は `plan-reviewer-lightweight`／`reviewer-lightweight` を選びます。利用できない場合は自己レビューや別のユーザー可視チャットへ切り替えず停止します。ChatGPTでは `workflow.toml` のChatGPT向け独立経路だけを使い、作成者・成果物由来または経路の独立性が不明なら停止します。Git backendの種類によってReviewer選択を変えません。
+CodexではMac／クラウドのどちらでも同じタスク内の独立した `analyst` サブエージェントを使います。利用できない場合は自己レビューや別のユーザー可視チャットへ切り替えず停止します。ChatGPTでは `workflow.toml` のChatGPT向け独立経路だけを使い、作成者・成果物由来または経路の独立性が不明なら停止します。Git backendの種類によってReviewer選択を変えません。
 
 レビュー判定は各参照文書の語彙だけを使います。承認する場合は指摘事項がないこと、変更を要求する場合は具体的な指摘事項があること、BLOCKEDの場合は判断できない具体的な理由があることを必要とします。
 
