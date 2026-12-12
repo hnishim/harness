@@ -27,20 +27,20 @@ Git状態を変更する処理は原則カスタムAgent `git-actions` へ委譲
 | `checkpoint` | 対象変更のstage・commit・commit後確認。pushなし | Human Acceptance candidateまたはhandoff baselineの固定 |
 | `publish-checkpoint` | 既存checkpoint chainの確認・remote確認・push。新規commitなし | Human Acceptance PASS後のcandidate公開、またはremote共有が必要なhandoff baseline公開 |
 
-`checkpoint` ではremote確認・pushを行わない。Remote共有が必要なhandoffで先行pushする場合は、理由、送信先remote/ref、target checkpoint SHA、`allowed_checkpoint_shas` を明示した `publish-checkpoint` として委譲する。Close時も同様に、target candidate SHAと送信先remote/refを明示し、Linearへ記録・readback済みの当該Issue checkpoint chainから、今回のtarget refからliveに到達不能なcheckpointだけを古い順に `allowed_checkpoint_shas` として渡す。別remote/refへpush済みという理由だけで許可列から除外しない。
+`checkpoint` ではremote確認・pushを行わない。Remote共有が必要なhandoffで先行pushする場合は、理由、送信先remote/ref、target checkpoint SHA、`allowed_checkpoint_shas` を明示した `publish-checkpoint` として委譲する。Close時はtarget candidate SHAと送信先remote/refを明示し、refがあればその先端、なければ承認済みbaselineを起点に未到達のcheckpointだけを許可列として渡す。
 
 `publish-checkpoint` は次をすべて満たす場合だけ実行する。
 
-- target checkpoint SHAが現在HEADと一致する
+- Target checkpoint SHAが現在HEADと一致する
 - 対象pathに未コミット変更がない
-- target remote/refが一意に確定し、push直前までlive stateを確認できる
+- Target remote/refが一意に確定し、読み書き先が同じリポジトリである。完全なref名を照会し、失敗や応答不明を不存在と扱わない
+- Refが存在すれば取得した先端を比較起点とする。不存在なら明示されたIssue専用ブランチに限り、deliveryに記録した同一リポジトリ由来の承認済み `baseline_sha` を起点とする。いずれもHEADの祖先であることを確認する
 - `allowed_checkpoint_shas` が親Agentから明示され、Linearへ記録・readback済みの当該Issue checkpointだけから構成される
-- `allowed_checkpoint_shas` は今回のtarget refから到達不能なcheckpointだけを古い順に含み、target refから既に到達可能なcheckpointを含まない
-- target remote/refからHEADまでのoutgoing commit列が `allowed_checkpoint_shas` と順序を含めて完全一致する
-- target remote/refが先行・分岐していない
-- force push / rebase / reset等のhistory rewriteを必要としない
+- `allowed_checkpoint_shas` は比較起点から未到達のcheckpointだけを古い順に含み、`git rev-list --reverse <起点SHA>..HEAD` と順序を含めて完全一致する
+- 既存refがHEADより先行・分岐しておらず、outgoing commitに対象Issue外・由来不明・未承認のものがない
+- Force push/rebase/reset等の履歴書換えを必要としない
 
-`allowed_checkpoint_shas` は「今回のtarget remote/refへ通常pushしたときに、新たにそのtarget refから到達可能になることを許可したcheckpointの順序付き完全列」です。対象Issueで過去に作成した全checkpointの集合でも、どこかのrefへ未pushなcheckpoint集合でもありません。別branch・別remoteへ到達済みでも今回のtarget refから未到達なら含め、今回のtarget refから既に到達可能なら含めません。Linearにpush状態を保存する場合は送信先remote/refと対応づけ、送信先を区別しない `push済み` / `未push` だけを許可列判定の根拠にしません。outgoing列に対象Issue外・由来不明・未承認commitが1件でも含まれる、許可列に不足・余剰・順序不整合がある、またはtarget refごとのreachability / provenanceを確認できない場合はpushせずBLOCKEDとする。
+`allowed_checkpoint_shas` は起点からtarget refへ新たに届くcheckpointの順序付き完全列です。別送信先への到達状況ではなく、同じtarget refまたは不存在時の承認済みbaselineから判定します。Push状態はremote/refと結び付けて記録します。許可列が一致しない場合はpushしません。
 
 停止時は、実行済み段階、確認事項、推奨対応、再開条件、commit済みかを日本語の項目名で報告する。
 
@@ -72,9 +72,9 @@ git remote -v
 
 Git Repositoryでない、Detached HEAD、merge/rebase/cherry-pick途中、scope不明、Repository外pathでは停止する。
 
-`publish`/`publish-checkpoint` では、この時点でtarget remote/refを確定して取得し、remote先行・分岐、target refからのcheckpoint reachability、outgoing commitを確認する。送信先の明示がなければ `origin/main` を使う。`checkpoint` ではremote確認を行わない。
+`publish`/`publish-checkpoint` では、送信先の指定がなければ `origin/main` を使う。`git ls-remote --exit-code --refs <remote> <完全なref名>` の成功応答でref名が完全一致し、SHAを取得できた場合だけ既存とする。終了値2だけを不存在と扱う。その他の失敗、照会先と送信先の不一致、応答不明は停止する。`checkpoint` ではremoteを確認しない。
 
-既定送信先が `origin/main` の例:
+既定送信先が `origin/main` の例：
 
 ```bash
 git remote get-url origin
@@ -83,11 +83,11 @@ git log HEAD..origin/main --oneline
 git rev-list --reverse origin/main..HEAD
 ```
 
-明示送信先では同じ確認を `<remote>/<branch>` に対して行う。
+明示送信先では完全なref名を照会し、既存refだけをfetchして確認する。不存在なら承認済みbaselineを使う。
 
 `publish` で送信先が `origin/main` の場合、現在branchが `main` でない、または処理開始前からoutgoing commitがある、またはremote側にcommitがある場合は停止する。これにより今回作成するcommit以外を意図せずpushしない。
 
-`publish-checkpoint` ではtarget refがHEADのancestorであることを確認する。target ref側にHEAD未包含のcommitがある、またはtarget refがHEADのancestorでない場合は停止する。target refがHEADのancestorである場合だけ `git rev-list --reverse <target-ref>..HEAD` をoutgoing commit列として取得し、`allowed_checkpoint_shas` と完全一致することを確認する。対象Issue外・由来不明・未承認commit、許可列の不足・余剰・順序不整合があれば停止する。別remote/refへcheckpointが到達済みでも、今回のtarget refから未到達ならoutgoing列と許可列に含める。
+`publish-checkpoint` は既存refのSHA、またはref不存在時のdelivery記録 `baseline_sha` を起点に祖先関係と許可列を確認する。不存在なら明示されたIssue専用ブランチに限り、承認済みbaselineがHEADの祖先であるとき継続する。`git rev-list --reverse <起点SHA>..HEAD` が許可列と一致しなければ停止する。
 
 `checkpoint` はpushしないため、detached HEADでない名前付きbranchならこのbranch制約を適用しない。
 
@@ -139,6 +139,8 @@ Stage済み差分がscope外、機密、競合、意図しない変更を含む�
 
 `--no-verify`、`--no-gpg-sign`、`--amend` は使わない。Commit hookが追加変更した場合は自動amendせず停止する。
 
+Commit直前に、同じ作業ディレクトリ・環境変数・Git設定と起動オプションで `git var GIT_AUTHOR_IDENT` と `git var GIT_COMMITTER_IDENT` を実行し、両メールがその環境で確認済みの設定値と一致することを確認する。`-c` など設定を上書きする指定も含めて照合し、`--author` や `--reset-author` を使う場合はその効果を含む識別情報を照合できなければcommitしない。取得したメールはログや報告へ転記しない。不一致または取得失敗時はcommitしない。通常のcommitごとにアカウントを再調査しない。実行後は `git show -s --format='%an <%ae>%n%cn <%ce>' HEAD` で実commitの両メールを確認する。
+
 Commit作成後、push前に作成済みcommitのscopeを確認する。`checkpoint` はこの確認後に終了し、pushへ進まない。
 
 ```bash
@@ -152,9 +154,9 @@ git show --name-status --stat --oneline HEAD
 
 `publish`/`publish-checkpoint` では、送信先が明示されていなければ `origin/main` を使用する。明示された場合だけ指定されたremote/branchを使う。`checkpoint` ではこの段階を実行しない。
 
-Push直前にtarget remote/refをもう一度取得し、送信条件が変化していないことを確認する。`publish-checkpoint` ではtarget refからのreachabilityとoutgoing commit列も再取得し、`allowed_checkpoint_shas` と完全一致することを再確認する。
+Push直前に完全なtarget refを再照会する。先端SHAの変化、当初不存在だったrefの出現、既存refの消失を検出した場合は停止して再判定する。`publish-checkpoint` は起点からの到達性とoutgoing列も再確認する。通常pushは非fast-forwardを拒否しますが、ref不存在を原子的には保証しません。
 
-既定送信先が `origin/main` の例:
+既定送信先が `origin/main` の例：
 
 ```bash
 git fetch origin main
@@ -162,13 +164,13 @@ git log HEAD..origin/main --oneline
 git rev-list --reverse origin/main..HEAD
 ```
 
-- target remote/refを確認できない → 停止
-- Target ref側に新しいcommitがある、またはtarget refがHEADのancestorでない → 停止し、pull/rebase/mergeを自動実行しない
+- Target remote/refを確認できない、または照会エラーを不存在と区別できない → 停止
+- 既存refがHEADより先行・分岐している、または不存在ref用の承認済みbaselineがHEADの祖先でない → 停止し、pull/rebase/mergeを自動実行しない
 - `publish-checkpoint` でoutgoing列と `allowed_checkpoint_shas` が完全一致しない → 停止し、何もpushしない
 - 問題がなければ通常pushする。既定の `origin/main` は `git push origin main`、明示送信先は `git push <remote> HEAD:<branch>` を使う
 - Force pushは実行しない
 
-Push後、`git status --short --branch` とtarget ref基準のoutgoing確認で結果を検証する。`publish-checkpoint` はoutgoing列が空になりtarget checkpointがtarget refから到達可能であることも確認する。Push失敗後にresetや履歴書換えは行わない。`checkpoint` はpush後確認を行わず、commit後確認の結果を返す。
+Push後、または失敗・応答不明時は、`git status --short --branch` と提供元のref先端を読み戻す。`publish-checkpoint` はref先端SHAとtarget checkpoint SHAの完全一致、およびoutgoing列が空であることを確認する。Push失敗後にresetや履歴変更は行わない。`checkpoint` はpush後の確認を省き、commit後の結果を返す。
 
 ## 禁止事項
 
@@ -179,7 +181,7 @@ Push後、`git status --short --branch` とtarget ref基準のoutgoing確認で�
 - 対象外変更をstage/commit/deleteしない
 - 対象Issue外・由来不明・未承認のoutgoing commitをpushしない
 - Remote先行・分岐時に自動pull/rebase/mergeしない
-- 送信先を区別しないglobalな `push済み` / `未push` だけでcheckpointを許可列から除外・追加しない
+- 送信先を区別しないglobalな `push済み`/`未push` だけでcheckpointを許可列から除外・追加しない
 
 ## 完了報告
 

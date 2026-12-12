@@ -10,12 +10,11 @@
 ## 実装ワークフローの振り分け
 
 - Linear Issueを起点とする実装・修正・調査は、local/remoteを問わず `implementation-loop` を唯一の実行入口として使う
-- 実行開始時に最新のLinear Issue、Harness、対象リポジトリを取得する。`workflow.toml` に従い、Statusに対応するaction、必要能力、mode/profileの制約を確認する
+- 実行開始時に最新のLinear Issue、Harness、対象リポジトリを取得する。`workflow.toml` に従い、Statusに対応するaction、必要能力、modeの制約を確認する
 - Local worktreeが利用できる場合はlocal Git backendを使う
 - Local worktreeを使えず、remote-only環境でGitHubの読取り・書込みができる場合は、現在有効なSkillに定義されたremote Git backendを使い、同じIssue専用作業ブランチで作業を続ける
 - Closeでは受入・明示指示・公開先の実状態を照合し、利用可能なローカルGitまたはGitHub Pull Requestで統合する。ローカル反映が必要なら実利用まで確認できる環境に引き継ぐ。旧 `local-origin` 等の起点別フラグは公開権限として使わない
 - Bug/Spikeはmodeとして扱い、別ワークフローへ分岐しない
-- Strict profileは必要なstrict Reviewer能力を要求し、利用不能ならレビューステータスで停止する
 - 独立レビュー担当を現在の実行で確保できない場合は、該当するレビューステータスを維持し、再開に必要な資料をLinearに保存して別の実行へ引き継ぐ
 - Local-only検証ができない場合は未検証のまま引き継ぎ、検証が成功したことにはしない
 - Status遷移、承認と対象の版の対応、承認の無効化、Git操作の安全条件をこの文書に重複して定義せず、Harnessを参照する
@@ -24,6 +23,7 @@
 
 - 自作アプリケーションが新たに作成する `~/Library/Application Support/` 配下のアプリケーション固有フォルダーと、Keychainエントリーのサービス名は、原則 `my.<app>` とし、リソースの区別が必要な場合は `my.<app>.<resource>` とする。`<app>` はアプリケーション・用途、`<resource>` は機能・リソースを識別し、既存の `my.<用途>.<機能>` と整合させる
 - Keychainのアカウント名にはこの規則を適用しない。既存名称に依存するリソースや、外部アプリケーション・プラットフォームが名称を指定するリソースは機械的に改名しない。既存資産の移行は本規則の適用対象外とする
+- `macOS` Keychainの参照・存在確認は、必要な承認を得てサンドボックス外で実行する。サンドボックス内のアクセス失敗を項目の不存在と判断しない
 
 ## メールアカウントの使い分け
 

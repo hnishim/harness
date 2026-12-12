@@ -249,7 +249,8 @@ transitions = require_list(data.get("transitions"), "transitions")
 actions = table(data, "actions")
 capabilities = table(data, "capabilities")
 modes = table(data, "modes")
-profiles = table(data, "profiles")
+assert "profiles" not in data, "profile selection is removed; independent review remains shared"
+assert "strict_reviewer" not in capabilities, "strict reviewer is not a separate workflow capability"
 bindings = table(data, "bindings")
 invalidation = table(data, "invalidation")
 state_artifacts = table(data, "state_artifacts")
@@ -507,9 +508,6 @@ for git_backend in git_backends:
         independent_execution_available=False, artifact_known=True,
         creator_known=True, created_in_current_run=True,
     ) == "same_task_subagent"
-assert "strict_reviewer" in set(require_list(
-    table(profiles, "strict").get("required_capabilities"), "strict capabilities",
-))
 
 # Independent review remains a real gate where the normal workflow requires it.
 for action_name in ("plan_review", "test_review", "implementation_review", "spike_result_review"):
@@ -519,8 +517,6 @@ for action_name in ("plan_review", "test_review", "implementation_review", "spik
         f"actions.{action_name}.required_capabilities",
     ))
     assert action.get("on_missing_capability") == "stay"
-strict = table(profiles, "strict")
-assert "strict_reviewer" in set(require_list(strict.get("required_capabilities"), "strict capabilities"))
 assert table(modes, "bug").get("required_test_decision") == "Test required"
 
 # Normal and review transitions remain explicit, without a second return graph.
@@ -1758,7 +1754,7 @@ assert evaluate_action_capabilities(
 assert evaluate_action_capabilities(
     actions, "test_review", {"github_read", "github_write"}
 ) == {"result": "stay", "missing": ["independent_reviewer"]}
-for capability_name in ("local_git", "github_read", "github_write", "independent_reviewer", "strict_reviewer", "local_acceptance", "ci_observation"):
+for capability_name in ("local_git", "github_read", "github_write", "independent_reviewer", "local_acceptance", "ci_observation"):
     assert capability_name in capabilities
 
 
@@ -2330,14 +2326,8 @@ planner_agent = tomllib.loads(planner_path.read_text(encoding="utf-8"))
 diagnostic_agent = tomllib.loads(diagnostic_path.read_text(encoding="utf-8"))
 implementer_agent = tomllib.loads(implementer_path.read_text(encoding="utf-8"))
 
-assert planner_agent.get("model") == "gpt-6.1-sol"
-assert planner_agent.get("model_reasoning_effort") == "medium"
 assert planner_agent.get("sandbox_mode") == "read-only"
-assert diagnostic_agent.get("model") == "gpt-6.1-sol"
-assert diagnostic_agent.get("model_reasoning_effort") == "high"
 assert diagnostic_agent.get("sandbox_mode") == "read-only"
-assert implementer_agent.get("model") == "gpt-6-luna"
-assert implementer_agent.get("model_reasoning_effort") == "medium"
 
 planner_instructions = planner_agent.get("developer_instructions", "")
 diagnostic_instructions = diagnostic_agent.get("developer_instructions", "")

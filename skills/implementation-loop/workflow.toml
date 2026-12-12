@@ -187,7 +187,6 @@ local_git = "runtime"
 github_read = "runtime"
 github_write = "runtime"
 independent_reviewer = "runtime"
-strict_reviewer = "runtime"
 local_acceptance = "runtime"
 ci_observation = "runtime"
 
@@ -228,12 +227,6 @@ result_artifact = "result"
 allowed = true
 required_test_decision = "Test required"
 requires_root_cause = true
-
-[profiles.lightweight]
-required_capabilities = []
-
-[profiles.strict]
-required_capabilities = ["strict_reviewer"]
 
 [bindings.plan]
 fields = ["comment_id", "current_hash", "approved_hash", "decision"]
