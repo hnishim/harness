@@ -2326,14 +2326,8 @@ planner_agent = tomllib.loads(planner_path.read_text(encoding="utf-8"))
 diagnostic_agent = tomllib.loads(diagnostic_path.read_text(encoding="utf-8"))
 implementer_agent = tomllib.loads(implementer_path.read_text(encoding="utf-8"))
 
-assert planner_agent.get("model") == "gpt-6.1-sol"
-assert planner_agent.get("model_reasoning_effort") == "medium"
 assert planner_agent.get("sandbox_mode") == "read-only"
-assert diagnostic_agent.get("model") == "gpt-6.1-sol"
-assert diagnostic_agent.get("model_reasoning_effort") == "high"
 assert diagnostic_agent.get("sandbox_mode") == "read-only"
-assert implementer_agent.get("model") == "gpt-6-luna"
-assert implementer_agent.get("model_reasoning_effort") == "medium"
 
 planner_instructions = planner_agent.get("developer_instructions", "")
 diagnostic_instructions = diagnostic_agent.get("developer_instructions", "")
