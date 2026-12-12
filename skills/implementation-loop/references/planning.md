@@ -4,13 +4,13 @@
 
 実際の実行クライアントを `workflow.toml[execution_client]` で確認します。起票端末、OS、ホストの場所、Git backendや単一の連携機能の有無からクライアントを推定しません。クライアントを判定できない場合は `stay` で停止します。
 
-Codexでは、Mac／クラウドのどちらでもRepository-aware Planの初回作成と改訂を同じCodexタスク内の `analyst` へ委譲します。利用できない場合は親による作成・改訂へフォールバックせず停止します。
+Codexでは、Mac／クラウドのどちらでもRepository-aware Planの初回作成と改訂を同じCodexタスク内の計画担当へ委譲します。利用できない場合は親による作成・改訂へフォールバックせず停止します。
 
 ChatGPTでは専用Plannerを利用できると確認できた場合に優先します。専用Plannerが利用できない場合は、利用不能を確認できたときに限り、`workflow.toml[actions.planning]` が要求する `linear_read`・`linear_write`・`repository_read` 能力を親エージェントがすべて満たすときに、親がPlanを作成・改訂できます。専用Plannerまたは必須能力の利用可否が不明なら `workflow.toml[planning.selection].on_unknown_capability` に従って停止します。委譲を試して失敗したことだけでは、能力がないとは判断しません。
 
 Plan Reviewでは、成果物を作成した実行と独立した読み取り専用Reviewerを使います。Codexでは同じタスク内の独立した `analyst` サブエージェントを使い、利用できない場合は停止します。ChatGPTでは利用可能と確認した独立実行を優先し、それが使えない場合に限り、成果物の作成者と現在の実行が異なると確認できるReviewerを使います。独立性、作成者、成果物の由来が不明な場合は停止し、自己レビューや自己承認へ切り替えません。経路と停止条件は `workflow.toml[independent_reviewer]` に従います。
 
-計画作成を委任された `analyst` はPlan案の範囲、実施項目、Test decision、テスト／検証戦略、未確認事項を整理します。親エージェントはRepositoryとの整合、受入条件、Plan hashとbindingを検証し、Linearへの保存、Status・Assignee、承認と遷移を管理します。`analyst` はファイルやLinearを変更せず、Statusやbindingを決定しません。BLOCKEDまたは未解決の人間判断をPLAN_READY／Plan readyとして扱いません。人間判断が解決した後のCodex Plan改訂も、同じタスク内の `analyst` へ委譲します。
+計画担当はPlan案の範囲、実施項目、Test decision、テスト／検証戦略、未確認事項を整理します。親エージェントはRepositoryとの整合、受入条件、Plan hashとbindingを検証し、Linearへの保存、Status・Assignee、承認と遷移を管理します。計画担当はファイルやLinearを変更せず、Statusやbindingを決定しません。BLOCKEDまたは未解決の人間判断をPLAN_READY／Plan readyとして扱いません。人間判断が解決した後のCodex Plan改訂も、同じタスク内の計画担当へ委譲します。
 
 Descriptionは課題の要点だけを保持します。詳細Planは `artifact_key: plan` を持つ、更新可能な1件のコメントに保存します。既存Planがあれば同じコメントIDを更新します。
 
@@ -94,3 +94,5 @@ Plan Reviewの人間確認gateは `APPROVE` 判定に限ります。Reviewer判�
 `APPROVE` の場合、人間確認が現在のReviewer判定とPlan版に対応していることを確認した後、判定とtest decisionを `workflow.toml` へ適用して次Statusを決めます。`CHANGES_REQUIRED` には人間確認を要求しません。ここで遷移表を再定義しません。遷移後は本来のnext actorへAssigneeを更新してreadbackし、最終next actorがHumanならその実行を停止し、Agentなら他の停止条件がない限り次のactionへ継続します。Plan Reviewの確認gateを遷移後に別の停止条件として二重化しません。
 
 Plan ReviewのAPPROVEで同一実行を停止する場合は、停止前にチャットへ「設計判断の要点」を出力します。回答の冒頭に、確認した原因と根拠、採用した設計判断と主な理由、現在の状態と次工程を短く示します。主情報は、Planning開始時の重要な未確定・不明事項、それぞれを確定した根拠と確定内容です。重要な代替案を採用しなかった理由と残る未解決・未検証事項は、該当する場合に併記します。最後にTest decisionと判断理由（テストコード追加の必要性に関する根拠）、次Status／actionを簡潔に示し、人間が現在確認する対象と、確認後に進む工程を区別します。作業項目の要約は補助情報とし、未確定事項がどう確定されたかを中心にします。原因や内部理由を確認できない場合は不明と明示し、観測された出力だけから推測しません。送信前に、各説明が最新のPlan・Reviewer判定・Status・Assigneeの読み戻しと一致し、項目名だけでなく実質的な根拠を含むことを確認します。情報が不足する場合は未確認と明示し、内部のStatus名・field名・hashやworkflow識別子の羅列、作業項目の列挙だけで済ませません。説明は人間に分かりやすい言葉で行います。
+
+計画作成の出力はPlan案と `READY_FOR_PARENT_VALIDATION` または `BLOCKED` の判定だけです。Plan Reviewの出力はJSON objectのみとし、`phase`、`issue`、`mode`、`test_decision`、`relations_snapshot`、`candidate_commit`、`review_context`、`decision`、`findings`、`blocker`、`approved_tests` を含めます。親から受け取った `test_decision` と `relations_snapshot` をそのまま返し、`candidate_commit`、`review_context`、`approved_tests` はnullにします。判定は `APPROVE`、`CHANGES_REQUIRED`、`BLOCKED`。正判定では指摘を空配列、`blocker` をnullにします。変更要求では `findings` に `id`、`category`、`evidence`、`impact`、`required_change` を持つ指摘を1件以上含めます。`category` は `acceptance`、`safety`、`bug`、`scope-removal` のいずれかです。BLOCKEDは指摘を空にして理由を `blocker` に記録します。

@@ -2383,6 +2383,44 @@ for required_pattern in (
 ):
     assert re.search(required_pattern, implementation_contract, re.DOTALL | re.IGNORECASE), required_pattern
 
+# Planning keeps semantic Plan construction separate from validation and
+# durable Linear/state duties. Existing routing checks above cover execution
+# selection; these assertions protect the documented fallback and stop rules.
+planning_contract = (
+    ROOT / "skills" / "implementation-loop" / "references" / "planning.md"
+).read_text(encoding="utf-8")
+for required in (
+    "計画担当", "Codex", "ChatGPT", "Git backend", "Linear", "Status",
+    "Assignee", "BLOCKED",
+):
+    assert required in planning_contract, required
+assert re.search(r"計画担当.*(?:作成|生成|refine|改訂)", planning_contract, re.DOTALL | re.IGNORECASE)
+assert re.search(
+    r"Codex.{0,160}(?:Mac|クラウド).{0,120}(?:Plan|計画).{0,100}(?:同じ|同一).{0,60}(?:タスク|実行).{0,60}(?:計画担当)",
+    planning_contract,
+    re.DOTALL | re.IGNORECASE,
+), "Codex must use the same-task planner on Mac and in the cloud"
+assert re.search(
+    r"ChatGPT.{0,160}(?:専用Planner|専用計画担当).{0,120}(?:ない場合|なければ).{0,160}(?:能力|capability).{0,120}(?:親|作成)",
+    planning_contract,
+    re.DOTALL | re.IGNORECASE,
+), "ChatGPT Plan fallback must be guarded by its existing capabilities"
+assert re.search(
+    r"独立性.{0,160}(?:不明|満たせない).{0,160}(?:停止|stay)",
+    planning_contract,
+    re.DOTALL | re.IGNORECASE,
+), "review must stop when independence is unknown or unavailable"
+assert re.search(
+    r"(?:親Agent|親エージェント).*(?:検証|hash|binding|Linear|Status|Assignee)",
+    planning_contract,
+    re.DOTALL | re.IGNORECASE,
+)
+assert re.search(
+    r"(?:BLOCKED|人間判断).*(?:Plan ready|PLAN_READY).*(?:しない|扱わない)",
+    planning_contract,
+    re.DOTALL | re.IGNORECASE,
+)
+
 expected_status_graph = {
     "Backlog",
     "Todo",

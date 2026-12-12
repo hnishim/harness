@@ -37,6 +37,10 @@ DECISION_READYではapprovalへ次を保存します。
 
 変更要求とBLOCKEDの理由は、追記専用の履歴に保存します。
 
+Result Reviewの出力はJSON objectのみとし、`phase`、`issue`、`mode`、`test_decision`、`relations_snapshot`、`candidate_commit`、`review_context`、`decision`、`findings`、`blocker`、`approved_tests` を含めます。親から渡された入力契約を保ち、`candidate_commit` と `review_context` はnullにします。判定は `DECISION_READY`、`CHANGES_REQUIRED`、`MATERIAL_DEVIATION`、`BLOCKED`。正判定では指摘を空配列、`blocker` をnullにし、変更要求には `id`、`category`、`evidence`、`impact`、`required_change` を持つ指摘を1件以上含めます。`category` は `acceptance`、`safety`、`bug`、`scope-removal` のいずれかです。BLOCKEDには判断不能の理由を記録します。
+
+例外診断は観測事実、矛盾、原因区分、識別に必要な最小の実験1〜3件と各実験が区別する仮説、処置を返します。処置は `continue current Plan`、`return to Planning`、`external or Human`、`undetermined` のいずれかです。原因・戻り先が定まらない場合は `undetermined` とし、状態を提案しません。
+
 ## Closeの開始条件
 
 Spikeをcloseできるのは、現在のresultのhashとレビュー済みのresultのhashが一致し、その版に結び付いた `DECISION_READY` が存在する場合だけです。不一致なら再レビューします。

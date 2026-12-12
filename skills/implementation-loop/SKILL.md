@@ -130,7 +130,7 @@ Statusに対応するactionを `workflow.toml` から選び、次の意味判断
 
 Plan Review、Test Review、normal + Test not requiredのImplementation Review、Spike Result Reviewは、成果物を作成した実行から独立した読み取り専用Reviewerが行います。同一実行内の自己レビューは禁止します。対象成果物と作成実行を特定できない場合は当該レビューStatusを維持して停止します。環境別の選定順序と停止条件は `workflow.toml[independent_reviewer]` に従います。
 
-CodexではMac／クラウドのどちらでも同じタスク内の独立した `analyst` サブエージェントを使います。利用できない場合は自己レビューや別のユーザー可視チャットへ切り替えず停止します。ChatGPTでは `workflow.toml` のChatGPT向け独立経路だけを使い、作成者・成果物由来または経路の独立性が不明なら停止します。Git backendの種類によってReviewer選択を変えません。
+CodexではMac／クラウドのどちらでも同じタスク内の独立した `analyst` サブエージェントを使います。診断も同じ `analyst` を別実行で診断担当として起動し、実装担当と兼務させません。`Diagnostic` は工程名であり、別のエージェント定義ではありません。利用できない場合は自己レビューや別のユーザー可視チャットへ切り替えず停止します。ChatGPTでは `workflow.toml` のChatGPT向け独立経路だけを使い、作成者・成果物由来または経路の独立性が不明なら停止します。Git backendの種類によってReviewer選択を変えません。
 
 レビュー判定は各参照文書の語彙だけを使います。承認する場合は指摘事項がないこと、変更を要求する場合は具体的な指摘事項があること、BLOCKEDの場合は判断できない具体的な理由があることを必要とします。
 
