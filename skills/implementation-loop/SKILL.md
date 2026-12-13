@@ -88,6 +88,8 @@ Assigneeは履歴上の担当者ではなく、**次に状態を進めるため�
 
 人間の仕様判断、確認、操作トリガーが必要ならHumanへassignしてreadback後に停止します。人間の操作が完了しAgentだけで継続可能になったらAgentへ戻します。ローカル作業であること自体をHuman待ちの理由にはせず、ローカルAgentが継続可能ならAgentをnext actorとします。Awaiting AcceptanceはHumanをnext actorとし、Done/CanceledではAssigneeを解除します。最終next actorがAgentなら、他の停止条件がない限り同じ実行で次のactionへ継続します。
 
+親エージェントが予定外に人間の介入が必要だと判断して停止しようとする場合、停止理由とnext actorを確定する前に、既存の委任方式で独立した読み取り専用の `stop-reviewer`（Luna High）を1回起動します。目的、既存の承認・制約、現状、停止理由と調査結果を渡し、停止の追認を求めず、自力での調査・実行や安全な代替経路で継続できるかを確認します。継続方法が返り、親が既存契約内で実行可能と確認できれば継続します。人間の介入が不可欠なら具体的な操作・判断と根拠を記録して停止します。レビューを実行できない、または結果が不明な場合は継続を承認せず、現Statusと理由・再開条件を記録します。ChatGPTでも同じ独立性・読み取り専用・モデル・推論量を確認できる経路だけを使い、代替モデルで済ませません。計画承認・受入・明示Close等の予定された停止、人間からの明示停止指示、安全・権限・承認契約で禁止された操作は対象外であり、レビューは既存の制約を上書きしません。
+
 `workflow.toml[next_actor.review_confirmation].actions` はPlan Reviewを対象とし、`decisions = ["APPROVE"]` によりHuman確認gateは `APPROVE` のみに適用します。独立Reviewerの判定を対象Plan版へbindingして保存し、`APPROVE` では同じPlan Review StatusでHumanへassignしてreadbackし、確認されたPlan版・判定に対応する場合だけ既存transitionを適用します。`CHANGES_REQUIRED` では指摘履歴とapprovalを保存後、人間確認を要求せず `Todo` へ遷移してAgentへassignしreadbackしてPlanningを継続します。`BLOCKED` は理由・解消条件・next actorを保存し、根拠のない遷移をせず停止します。Test Review、Implementation Review、Spike Result Reviewには追加のHuman確認を要求しません。
 
 `workflow.toml[next_actor.subscription]` が適用され、永続状態の `subscription_bootstrapped` が未完了なら、Assigneeを一度Humanへ変更してreadbackした後、本来のnext actorへ戻して再度readbackします。この一時的なHuman assignmentは停止判定対象にせず、最終next actorへ戻してreadbackした後に共通の停止・継続判断を行います。両方の更新を確認した後だけ `subscription_bootstrapped: true` をdeliveryへ保存します。完了済みIssueではこの往復を繰り返しません。Linear connectorからsubscriber一覧を直接確認できない場合、その未確認範囲は明示し、Assignee更新の成功だけをSubscription表示の検証済みとは扱いません。
