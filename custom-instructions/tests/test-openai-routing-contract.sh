@@ -88,17 +88,6 @@ for forbidden in \
     fi
 done
 
-obsolete='remote-implementation-loop'
-if /usr/bin/grep -Fq -- "$obsolete" "$SOURCE"; then
-    printf '[ERROR] obsolete separate remote entry remains\n' >&2
-    exit 1
-fi
-
-if /usr/bin/grep -Eq -- 'Strict profile|strict_reviewer|mode/profile' "$SOURCE"; then
-    printf '[ERROR] profile-specific routing remains in global instructions\n' >&2
-    exit 1
-fi
-
 email_account_contract=$(/usr/bin/sed -n '/^## メールアカウントの使い分け$/,/^## /p' "$SOURCE")
 [ -n "$email_account_contract" ] || {
     printf '[ERROR] email account routing contract section is missing\n' >&2

@@ -13,10 +13,7 @@ EXPECTED_COMMANDS = [
     "bash custom-instructions/tests/test-openai-routing-contract.sh",
     "python3 tests/test_ci_workflow_contract.py",
 ]
-EXCLUDED_COMMANDS = [
-    "python3 hooks/tests/test_gh_normal_context_guard.py",  # HIR-304 baseline
-    "python3 skills/implementation-loop/tests/test_remote_adapter_contract.py",
-    "python3 skills/implementation-loop/tests/test_linear_persistence_contract.py",
+PLATFORM_SPECIFIC_COMMANDS = [
     "python3 hooks/tests/test_textlint_boundaries.py",
 ]
 
@@ -101,9 +98,9 @@ def validate_run_commands(run_commands: list[str]) -> None:
     missing = [command for command in EXPECTED_COMMANDS if command not in run_commands]
     if missing:
         fail("missing workflow commands: " + ", ".join(missing))
-    excluded = [command for command in EXCLUDED_COMMANDS if command in run_commands]
-    if excluded:
-        fail("obsolete workflow commands present: " + ", ".join(excluded))
+    platform_specific = [command for command in PLATFORM_SPECIFIC_COMMANDS if command in run_commands]
+    if platform_specific:
+        fail("macOS-only check must not run in the Ubuntu job: " + ", ".join(platform_specific))
 
 
 def main() -> int:

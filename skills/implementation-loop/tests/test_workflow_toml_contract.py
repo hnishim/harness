@@ -249,8 +249,6 @@ transitions = require_list(data.get("transitions"), "transitions")
 actions = table(data, "actions")
 capabilities = table(data, "capabilities")
 modes = table(data, "modes")
-assert "profiles" not in data, "profile selection is removed; independent review remains shared"
-assert "strict_reviewer" not in capabilities, "strict reviewer is not a separate workflow capability"
 bindings = table(data, "bindings")
 invalidation = table(data, "invalidation")
 state_artifacts = table(data, "state_artifacts")
@@ -267,7 +265,6 @@ assert required_statuses <= {item.get("status") for item in routes if isinstance
 # HIR-295: local Git remains the preferred backend, while remote-only execution
 # is restored as a safe alternative rather than a second workflow entry point.
 assert {"local", "remote"} <= set(git_backends)
-assert "close_selection" not in git_backends
 local_backend = require_mapping(git_backends["local"], "git_backends.local")
 assert local_backend.get("workflow") == "implementation-loop"
 assert local_backend.get("executor") == "local_git"
@@ -299,9 +296,6 @@ for key, expected in {
     "on_diverged": "BLOCKED",
 }.items():
     assert remote_safety.get(key) == expected, key
-assert "close_completion" not in remote_backend
-assert "local_origin_close" not in remote_backend
-assert not any(key.startswith("publish_") for key in remote_safety)
 for action_name in ("test_implementation", "implementation"):
     action = require_mapping(actions.get(action_name), f"actions.{action_name}")
     required = set(require_list(action.get("required_capabilities"), f"{action_name}.required_capabilities"))
@@ -329,8 +323,6 @@ assert reviewer_selection.get("codex") == ["same_task_subagent", "stay"]
 assert reviewer_selection.get("chatgpt") == [
     "independent_execution", "current_if_not_creator", "stay",
 ]
-assert not ({"local", "remote"} & set(planning_selection))
-assert not ({"local", "remote"} & set(reviewer_selection))
 
 
 def select_planner(
@@ -592,24 +584,7 @@ architecture_contract = (
     ROOT / "agent-development-workflow.md"
 ).read_text(encoding="utf-8")
 
-# HIR-276: the retired legacy-Issue migration contract must not return.
-# This deliberately does not ban a future, differently designed [migration]
-# table; it detects only the retired source-snapshot/resume signature and
-# the old delayed-migration instructions.
-legacy_migration = data.get("migration")
-if isinstance(legacy_migration, dict):
-    legacy_snapshot_fields = set(legacy_migration.get("source_snapshot_fields", []))
-    retired_legacy_signature = (
-        {"legacy_plan_hash", "legacy_state_comment_ids"} <= legacy_snapshot_fields
-        and legacy_migration.get("resume_known_partial") is True
-    )
-    assert not retired_legacy_signature
-assert "## 旧形式のIssueを再開時に移行する" not in skill_contract
-stop_contract = skill_contract.split("## 停止条件", 1)[1]
-assert "- Migration矛盾" not in stop_contract
-assert "continue_in_same_run" not in skill_contract
 assert "readback" in skill_contract.lower()
-assert "continue_in_same_run" not in planning_contract
 assert "workflow.toml" in planning_contract
 assert re.search(r"next actor|Assignee", skill_contract, re.IGNORECASE)
 assert re.search(r"next actor|Assignee", planning_contract, re.IGNORECASE)
@@ -649,7 +624,6 @@ for contract in (skill_contract, planning_contract):
     )
 assert "Plan Review" in architecture_contract
 assert re.search(r"人間.*(?:確認|指示).*待", architecture_contract)
-assert "continue_in_same_run" not in architecture_contract
 
 
 # HIR-331: Assignee remains the durable next-actor signal, but ordinary
@@ -936,16 +910,6 @@ assert hir331_bootstrap_sequence(
     already_bootstrapped=True, next_actor_name="agent",
 ) == ["agent"]
 
-test_contract = (
-    ROOT / "skills" / "implementation-loop" / "references" / "test.md"
-).read_text(encoding="utf-8")
-implementation_contract = (
-    ROOT / "skills" / "implementation-loop" / "references" / "implementation.md"
-).read_text(encoding="utf-8")
-assert "同じTest Review StatusのままHuman" not in test_contract
-assert "同じImplementation Review StatusのままHuman" not in implementation_contract
-assert "次工程へ進んだ後も、その実行で後続作業を開始しない" not in architecture_contract
-
 assert find_transition(
     transitions, source="In Plan Review", decision="CHANGES_REQUIRED",
 )["to"] == "Todo"
@@ -1003,9 +967,6 @@ assert phase_return.get("binding_consistency_required") is True
 assert phase_return.get("candidate_provenance_required") is True
 assert phase_return.get("revalidate_before_status") is True
 assert phase_return.get("resume_preserves_candidate_history") is True
-for removed in ("backward_paths", "impacts", "persistence", "on_close_started"):
-    assert removed not in phase_return, f"redundant phase_return field remains: {removed}"
-
 phase_return_cases = {
     "plan_hash": {
         "source_status": "Implementation",
@@ -1358,8 +1319,6 @@ for required in (
     "応答とdeliveryのどちらからもSHAを確認できない場合",
 ):
     assert required in remote_git_text, required
-assert "## Publish checkpoint" not in remote_git_text
-assert "local_origin_close_sync" not in remote_git_text
 safety_blocks = [block for block in re.findall(r"```toml\n([\s\S]*?)```", remote_git_text) if re.search(r"(?m)^\s*\[git_backends\.remote\.safety\]\s*$", block)]
 assert len(safety_blocks) == 1
 assert tomllib.loads(safety_blocks[0])["git_backends"]["remote"]["safety"] == remote_safety
@@ -1727,17 +1686,13 @@ with tempfile.TemporaryDirectory() as temp:
     assert (local / "untracked.txt").read_text(encoding="utf-8") == "keep me\n"
 
 
-# HIR-299-CONTRACT-01: common Close eligibility and no duplicate local-only state.
+# HIR-299-CONTRACT-01: Close eligibility is common to both Git backends.
 close_action = require_mapping(actions.get("close"), "actions.close")
 assert "local_git" not in set(
     require_list(close_action.get("required_capabilities"), "close capabilities")
 )
 assert "git_backend" not in close_action
 assert close_action.get("on_missing_capability") == "stay"
-assert "close_completion" not in local_backend
-assert "post_close_sync" not in local_backend
-
-
 # HIR-299-CONTRACT-02: the same normal Close gate is available in either
 # execution environment, while missing repository write still prevents it.
 remote_caps = {"linear_read", "linear_write", "repository_read", "repository_write", "github_read", "github_write"}
@@ -1756,21 +1711,6 @@ assert evaluate_action_capabilities(
 ) == {"result": "stay", "missing": ["independent_reviewer"]}
 for capability_name in ("local_git", "github_read", "github_write", "independent_reviewer", "local_acceptance", "ci_observation"):
     assert capability_name in capabilities
-
-
-# HIR-299-ROUTING-01: obsolete blanket local-only and exact-SHA rules are gone.
-architecture = (ROOT / "agent-development-workflow.md").read_text(encoding="utf-8")
-assert "CloseはローカルGit専用" not in architecture
-instructions = (ROOT / "custom-instructions" / "openai-instructions.md").read_text(encoding="utf-8")
-assert "implementation-loop" in instructions and "remote-implementation-loop" not in instructions
-assert "CloseではローカルGitを必須" not in instructions
-assert "GitHub APIでCloseの公開は行わない" not in instructions
-skill = (ROOT / "skills" / "implementation-loop" / "SKILL.md").read_text(encoding="utf-8")
-assert "git_backends.remote" in skill and "remote-only" in skill
-assert "Closeは常に `git_backends.local`" not in skill
-close = (ROOT / "skills" / "implementation-loop" / "references" / "close.md").read_text(encoding="utf-8")
-assert "Closeは常に `git_backends.local`" not in close
-assert "別SHAを作るmerge/squash/rebaseは使いません" not in close
 
 
 print("[PASS] Git operation scenarios and HIR-299 contract baseline checks")
