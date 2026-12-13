@@ -44,7 +44,7 @@ git push origin "$baseline:refs/heads/<default-branch>"
 
 IssueでGitHub remoteが対象に指定されているのにremote未設定、取得失敗、または空リポジトリ初期化の適格性を判定している段階で全refが空でない場合は、初期化経路を停止します。既定refに履歴がある場合は通常処理としてそのSHAをbaselineにし、他refだけがあるなど不整合なら停止します。Remoteなしのリポジトリも、Issueが当該ローカルリポジトリの既定refを公開先と指定し、close.mdのローカル統合条件を満たすなら対象にできます。この場合は既定refの作成時に空の旧値を期待値として指定し、refがまだ存在しない場合だけ更新する `git update-ref refs/heads/<default-branch> <baseline-sha> ""` を使います。通常更新や強制更新で既存refを置換しません。既定ブランチ名、全refの状態、空の作業領域、HEADの状態、排他条件のいずれかを確認できない場合、pushまたはref作成が競合／不明な結果になった場合、readbackが期待と異なる場合は停止し、既存コミットを変更しません。Baseline確認後、ローカルのcandidate worktreeは確認済みSHAから `git worktree add -b <issue-branch> <worktree-path> <baseline-sha>` で作ります。Candidate refを別のHEADや未確認の既定ブランチ先端から作りません。
 
-検証済み候補の公開は [close.md](close.md) に従います。Force、無断reset／stash、履歴書換えを禁止します。PR統合によるSHA変更と候補内容の変更は区別します。
+検証済み候補のdefault branchへの公開は [close.md](close.md) に従います。Force、無断reset／stash、履歴書換えを禁止します。PR統合によるSHA変更と候補内容の変更は区別します。
 
 ## 候補コミットを保存する際の安全条件
 

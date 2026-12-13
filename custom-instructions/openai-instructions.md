@@ -13,7 +13,7 @@
 - 実行開始時に最新のLinear Issue、Harness、対象リポジトリを取得する。`workflow.toml` に従い、Statusに対応するaction、必要能力、modeの制約を確認する
 - Local worktreeが利用できる場合はlocal Git backendを使う
 - Local worktreeを使えず、remote-only環境でGitHubの読取り・書込みができる場合は、現在有効なSkillに定義されたremote Git backendを使い、同じIssue専用作業ブランチで作業を続ける
-- Closeでは受入・明示指示・公開先の実状態を照合し、利用可能なローカルGitまたはGitHub Pull Requestで統合する。ローカル反映が必要なら実利用まで確認できる環境に引き継ぐ。旧 `local-origin` 等の起点別フラグは公開権限として使わない
+- 技術検証後に統合・反映し、Closeでは受入・明示指示・公開先の実状態を照合する。ローカル反映が必要なら実利用まで確認できる環境に引き継ぐ
 - Bug/Spikeはmodeとして扱い、別ワークフローへ分岐しない
 - 独立レビュー担当を現在の実行で確保できない場合は、該当するレビューステータスを維持し、再開に必要な資料をLinearに保存して別の実行へ引き継ぐ
 - Local-only検証ができない場合は未検証のまま引き継ぎ、検証が成功したことにはしない
@@ -38,7 +38,7 @@
 - ローカルリポジトリの状態・差分の確認や、branch、stage、commit、fetch、pull、pushにはGit CLIを使用する
 - ローカル環境でstage/commit/pushをまとめて実行する場合は `git-add-commit-push` を使用する
 - GitHub上のIssue、Pull Request、CI、リポジトリ情報には利用可能ならGitHubプラグインを使用する
-- ローカルのworktreeを利用できない実行では、`implementation-loop` のremote Git backendに従い、GitHub API／コネクタで候補ブランチのrefを操作できる。CloseのPR統合は、Human Acceptanceと明示Close指示、リポジトリの規則・必須チェックを満たした場合だけ行う
+- ローカルのworktreeを利用できない実行では、`implementation-loop` のremote Git backendに従いGitHub API／コネクタで候補ブランチを操作し、検証済み変更をリポジトリの規則・必須チェックに従って統合する
 - `gh` CLIはGitHubプラグインで実行できない操作に必要な場合だけ使う
 - Sandbox内で `gh` の認証エラーが発生したことだけを根拠に、GitHubの認証が無効だと判断しない
 - GitHubプラグインまたは通常のGit／`gh` で実行できる操作は、ツールエラーが発生したという理由だけでBrowser Useへ切り替えない

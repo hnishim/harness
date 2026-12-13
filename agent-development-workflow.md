@@ -24,7 +24,7 @@ Updated: 2026-09-18
 
 Canonical implementation-loopはlocal/remoteで同じStatus、判断基準、承認境界を使います。差は利用可能能力とGit backendだけです。
 
-通常のGit checkpointでは、Issue専用作業ブランチをローカル／リモートで継続します。Local worktreeを利用できる場合はlocal Git、remote-only環境ではGitHub read/writeを利用します。Closeの公開方法は起点ではなく利用可能能力と対象リポジトリの規則で決めます。
+通常のGit checkpointでは、Issue専用作業ブランチをローカル／リモートで継続します。Local worktreeを利用できる場合はlocal Git、remote-only環境ではGitHub read/writeを利用します。公開方法は起点ではなく利用可能能力と対象リポジトリの規則で決めます。
 
 能力不足、由来不明、readback不能、分岐や結果不明はPASSへ変換せず、現在Statusを再開地点として停止します。
 
@@ -66,23 +66,23 @@ Bugは原因確定後にだけPlanningへ進み、Test requiredです。必要�
 
 ## CandidateとAcceptance
 
-通常Issueは実装・検証後にcandidate SHAを固定し、そのcandidateへlocal/human acceptanceを結び付けます。Human Acceptance前に既定ブランチへ公開しません。
+通常Issueは実装・検証後にcandidate SHAを固定し、統合・必須反映後にlocal/human acceptanceを結び付けます。
 
-Test requiredは実装後レビューを重ねずAcceptanceへ進みます。Test not requiredはcandidateへ独立Implementation Reviewを結び付けてからAcceptanceへ進みます。
+Test requiredは実装後レビューを重ねず、Test not requiredは独立Implementation Review後に公開・反映へ進みます。
 
 ## Git安全条件
 
 Local/remoteのいずれもnon-force、履歴書換えなし、対象範囲／由来確認、書込み前後readbackを守ります。
 
-Remote Git backendはIssue専用candidate refの作成・更新に使用し、Human Acceptanceと明示Close指示前にdefault branchを更新しません。候補作成ではnon-forceと前後readbackを必須とし、Divergedまたはreadback不能では停止します。Closeでは承認済み差分と統合後の公開結果を照合し、PR mergeによる別SHAを候補内容変更とは区別します。
+Remote Git backendではIssue専用candidate refを使い、分岐・readback不能時は停止します。公開結果と承認済み差分を照合し、PR統合による別SHAと候補内容変更を区別します。
 
 ## Close
 
-Human Acceptance PASSはDoneではありません。明示close指示後にentry gateを再確認し、ローカルGitまたはPull Requestによる通常の統合を実施します。公開前の必要CIと公開先の実状態・承認済み差分の対応を確認します。公開後SHAへの一律追加CIは要求しません。
+Human Acceptance PASSはDoneではありません。明示Close指示後に受入と公開・反映の証跡を確認します。公開前に必要CIを満たし、公開後SHAへの一律追加CIは要求しません。
 
-当該Issueでローカル利用が必要なら、安全な同期・設定等の適用・実際の利用を確認するまでDoneにしません。リモート公開後に必要なローカル反映が未完了ならAwaiting Acceptanceへ引き継ぎます。不要ならローカル起点か否かでDoneを分岐しません。具体的な安全条件は `workflow.toml` と `references/close.md` が所有します。
+必須のローカル反映はAwaiting Acceptanceの前に完了し、実利用の確認は受入で行います。安全条件は `workflow.toml` と `references/close.md` が所有します。
 
-Spikeは現在result版に結び付くDECISION_READYをclose条件にします。
+Spikeは現在result版へのDECISION_READYと人間の最終判断をClose条件とし、公開対象がない場合は統合不要です。
 
 ## 機械契約と意味判断の分離
 
@@ -94,11 +94,11 @@ Markdownは、Test requiredか、原因確定か、findingがblockingか、受�
 
 ## 自己変更時の制御面
 
-ワークフロー自身を変更するIssueは、未受理candidateの新契約を自分自身の実行制御へ適用しません。現在受理済みHarnessを制御面、candidateをレビュー対象成果物として扱います。
+ワークフロー自身の候補を当該実行の制御に使わず、開始時の公開済みHarnessを使います。
 
 これはワークフロー変更中に検証対象が自分の合否条件を変える循環を防ぐためです。
 
-ローカルのSessionStartは、受理済みHarness control planeの鮮度を確認し、安全に可能な場合だけHarness自身をfast-forwardします。同期不能なら古い制御面へフォールバックせず開始を止めます。一般の作業対象リポジトリはこの責務では更新しません。
+ローカルのSessionStartは、公開済みHarness control planeの鮮度を確認し、安全に可能な場合だけHarness自身をfast-forwardします。同期不能なら古い制御面へフォールバックせず開始を止めます。一般の作業対象リポジトリはこの責務では更新しません。
 
 ## 旧形式移行
 
