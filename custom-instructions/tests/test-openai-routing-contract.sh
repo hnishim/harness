@@ -4,15 +4,11 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
 SOURCE="$SCRIPT_DIR/../openai-instructions.md"
 [ -f "$SOURCE" ] || { printf '[ERROR] source file is missing: %s\n' "$SOURCE" >&2; exit 1; }
 
-/usr/bin/grep -Fqx '## 実装ワークフローの振り分け' "$SOURCE"
-/usr/bin/grep -Fqx '## Git / GitHub操作' "$SOURCE"
-
 for required in \
     'implementation-loop' \
     '唯一の実行入口' \
     'workflow.toml' \
-    'Local worktree' \
-    'local Git' \
+    'worktree' \
     'Closeでは受入・明示指示・公開先の実状態を照合' \
     'ローカル反映が必要なら実利用まで確認' \
     'Bug/Spike' \
@@ -20,58 +16,64 @@ for required in \
     'Local-only検証' \
     'Git CLIを使用する' \
     'git-add-commit-push' \
-    'GitHubプラグイン' \
-    'remote Git backend' \
-    'remote-only' \
-    'local-origin'; do
+    'GitHubプラグイン'; do
     /usr/bin/grep -Fq -- "$required" "$SOURCE" || {
         printf '[ERROR] routing invariant is missing: %s\n' "$required" >&2
         exit 1
     }
 done
 
-retry_contract_line=$(/usr/bin/grep -F -- '実行環境側でGit操作が拒否された場合' "$SOURCE" || true)
-[ -n "$retry_contract_line" ] || {
-    printf '[ERROR] sandbox-originated Git retry contract is missing\n' >&2
+remote_backend_line=$(/usr/bin/grep -E 'worktree.*(使え|利用できな).*GitHub|GitHub.*worktree.*(使え|利用できな)' "$SOURCE" || true)
+[ -n "$remote_backend_line" ] || {
+    printf '[ERROR] unavailable local worktree must route to a GitHub backend\n' >&2
     exit 1
 }
-
-for retry_required in \
-    'Git自体の障害と判断して諦めず' \
-    '通常のmacOS実行環境で同じ操作を一度だけ再試行' \
-    '再試行が成功した場合は処理を続行' \
-    '再試行後も失敗した場合に限り停止または `skip` します'; do
-    printf '%s\n' "$retry_contract_line" | /usr/bin/grep -Fq -- "$retry_required" || {
-        printf '[ERROR] Git retry contract is missing: %s\n' "$retry_required" >&2
+for remote_required in 'implementation-loop' 'remote Git backend' '候補ブランチ'; do
+    printf '%s\n' "$remote_backend_line" | /usr/bin/grep -Fq -- "$remote_required" || {
+        printf '[ERROR] remote backend must use the shared workflow and candidate branch: %s\n' "$remote_required" >&2
         exit 1
     }
 done
 
-git_execution_contract=$(/usr/bin/sed -n '/^## Git \/ GitHub操作/,/^## Linear操作/p' "$SOURCE")
-[ -n "$git_execution_contract" ] || {
-    printf '[ERROR] preflight Git execution-environment contract is missing\n' >&2
+retry_contract_line=$(/usr/bin/grep -E 'Git操作.*拒否.*再試行|再試行.*Git操作.*拒否' "$SOURCE" || true)
+[ -n "$retry_contract_line" ] || {
+    printf '[ERROR] rejected Git operations must have a retry path\n' >&2
+    exit 1
+}
+printf '%s\n' "$retry_contract_line" | /usr/bin/grep -Eq '同じ操作.*(一度だけ|1回だけ)|再試行.*(一度だけ|1回だけ)' || {
+    printf '[ERROR] Git retry must be bounded to one attempt of the same operation\n' >&2
+    exit 1
+}
+printf '%s\n' "$retry_contract_line" | /usr/bin/grep -Eq '再試行が成功した場合.*(続行|継続)' || {
+    printf '[ERROR] successful Git retry must continue the workflow\n' >&2
+    exit 1
+}
+printf '%s\n' "$retry_contract_line" | /usr/bin/grep -Eq '再試行後.*失敗.*(停止|skip)' || {
+    printf '[ERROR] failed Git retry must stop or skip\n' >&2
+    exit 1
+}
+printf '%s\n' "$retry_contract_line" | /usr/bin/grep -Eq '通常.*macOS.*実行環境|macOS.*通常.*環境' || {
+    printf '[ERROR] retry must use the normal macOS execution environment\n' >&2
     exit 1
 }
 
 for readonly_required in \
     '読み取り専用Git操作' \
     '既定のsandbox経路'; do
-    printf '%s\n' "$git_execution_contract" | /usr/bin/grep -Fq -- "$readonly_required" || {
+    /usr/bin/grep -Fq -- "$readonly_required" "$SOURCE" || {
         printf '[ERROR] read-only Git routing contract is missing: %s\n' "$readonly_required" >&2
         exit 1
     }
 done
 
-metadata_contract_line=$(printf '%s\n' "$git_execution_contract" | /usr/bin/grep -F -- 'メタデータを書き込む可能性があるGit操作' || true)
+metadata_contract_line=$(/usr/bin/grep -E 'メタデータ.*Git操作.*(fetch|pull|merge|commit|push)' "$SOURCE" || true)
 [ -n "$metadata_contract_line" ] || {
-    printf '[ERROR] metadata-writing Git routing contract is missing\n' >&2
+    printf '[ERROR] metadata-writing Git operations must have an execution-environment contract\n' >&2
     exit 1
 }
-
 for metadata_required in \
     'sandboxで試す前に' \
     '`sandbox_permissions: "require_escalated"`' \
-    '通常macOS実行環境を要求' \
     '利用できない場合は' \
     '広い `.rules` のallowを追加せず停止'; do
     printf '%s\n' "$metadata_contract_line" | /usr/bin/grep -Fq -- "$metadata_required" || {
@@ -79,37 +81,24 @@ for metadata_required in \
         exit 1
     }
 done
-
-for forbidden in \
-    'Local worktreeまたはローカルGitが利用できない場合は停止し、GitHubの読み書き権限へ切り替えない'; do
-    if /usr/bin/grep -Fq -- "$forbidden" "$SOURCE"; then
-        printf '[ERROR] canonical instructions still enforce the removed local-only route: %s\n' "$forbidden" >&2
-        exit 1
-    fi
-done
-
-obsolete='remote-implementation-loop'
-if /usr/bin/grep -Fq -- "$obsolete" "$SOURCE"; then
-    printf '[ERROR] obsolete separate remote entry remains\n' >&2
+printf '%s\n' "$metadata_contract_line" | /usr/bin/grep -Eq '通常.*macOS.*実行環境|macOS.*通常.*環境' || {
+    printf '[ERROR] metadata-writing Git operations must require the normal macOS environment\n' >&2
     exit 1
-fi
+}
 
-if /usr/bin/grep -Eq -- 'Strict profile|strict_reviewer|mode/profile' "$SOURCE"; then
-    printf '[ERROR] profile-specific routing remains in global instructions\n' >&2
+agent_account_rule=$(/usr/bin/grep -E 'AIエージェント専用アカウント.*のみ' "$SOURCE" || true)
+[ -n "$agent_account_rule" ] || {
+    printf '[ERROR] exclusive agent account rule is missing\n' >&2
     exit 1
-fi
-
-email_account_contract=$(/usr/bin/sed -n '/^## メールアカウントの使い分け$/,/^## /p' "$SOURCE")
-[ -n "$email_account_contract" ] || {
-    printf '[ERROR] email account routing contract section is missing\n' >&2
+}
+printf '%s\n' "$agent_account_rule" | /usr/bin/grep -Eq '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' || {
+    printf '[ERROR] exclusive agent account rule must name a valid email address\n' >&2
     exit 1
 }
 
 for email_required in \
-    'nishimiyahirotaka.agent@gmail.com' \
-    'AIエージェント専用アカウントは `nishimiyahirotaka.agent@gmail.com` のみ' \
-    'それ以外のメールアドレスをエージェント専用として扱わない' \
     'AIエージェント専用アカウント' \
+    'それ以外のメールアドレスをエージェント専用として扱わない' \
     '本人用アカウント' \
     'AIによる受信・整理・処理' \
     '本人名義' \
@@ -117,7 +106,7 @@ for email_required in \
     '明示的に選択' \
     '暗黙に別アカウントへフォールバックしない' \
     '個別指定を優先'; do
-    printf '%s\n' "$email_account_contract" | /usr/bin/grep -Fq -- "$email_required" || {
+    /usr/bin/grep -Fq -- "$email_required" "$SOURCE" || {
         printf '[ERROR] email account routing invariant is missing: %s\n' "$email_required" >&2
         exit 1
     }

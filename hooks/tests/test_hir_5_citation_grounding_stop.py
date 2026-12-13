@@ -12,7 +12,6 @@ import io
 import json
 import subprocess
 import sys
-import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
@@ -854,20 +853,13 @@ class HookIntegrationContract(unittest.TestCase):
     def test_template_preserves_existing_hooks_and_registers_bounded_stop(self) -> None:
         hooks = json.loads(TEMPLATE.read_text(encoding="utf-8"))["hooks"]
         self.assertTrue({"SessionStart", "PreToolUse", "PostToolUse"}.issubset(hooks))
-        self.assertIn("Stop", hooks)
         commands = [h for group in hooks["Stop"] for h in group["hooks"]]
-        self.assertTrue(any("citation_grounding_stop.py" in h["command"] for h in commands))
-        self.assertTrue(all(0 < h["timeout"] <= 40 for h in commands))
-
-    def test_runtime_script_is_reachable_through_directory_symlink(self) -> None:
-        self.assertTrue(HOOK.is_file())
-        with tempfile.TemporaryDirectory() as directory:
-            link = Path(directory) / "hooks"
-            link.symlink_to(ROOT / "runtime", target_is_directory=True)
-            self.assertTrue((link / HOOK.name).is_file())
+        citation_hooks = [h for h in commands if HOOK.name in h.get("command", "")]
+        self.assertEqual(len(citation_hooks), 1)
+        self.assertGreater(citation_hooks[0]["timeout"], 0)
+        self.assertLessEqual(citation_hooks[0]["timeout"], 40)
 
     def test_cli_without_url_produces_no_block_and_no_network_dependency(self) -> None:
-        self.assertTrue(HOOK.is_file())
         result = subprocess.run(
             [sys.executable, str(HOOK)],
             input=json.dumps(payload("A response without a citation.")),

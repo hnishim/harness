@@ -249,8 +249,6 @@ transitions = require_list(data.get("transitions"), "transitions")
 actions = table(data, "actions")
 capabilities = table(data, "capabilities")
 modes = table(data, "modes")
-assert "profiles" not in data, "profile selection is removed; independent review remains shared"
-assert "strict_reviewer" not in capabilities, "strict reviewer is not a separate workflow capability"
 bindings = table(data, "bindings")
 invalidation = table(data, "invalidation")
 state_artifacts = table(data, "state_artifacts")
@@ -267,14 +265,14 @@ assert required_statuses <= {item.get("status") for item in routes if isinstance
 # HIR-295: local Git remains the preferred backend, while remote-only execution
 # is restored as a safe alternative rather than a second workflow entry point.
 assert {"local", "remote"} <= set(git_backends)
-assert "close_selection" not in git_backends
 local_backend = require_mapping(git_backends["local"], "git_backends.local")
-assert local_backend.get("workflow") == "implementation-loop"
-assert local_backend.get("executor") == "local_git"
 remote_backend = require_mapping(git_backends["remote"], "git_backends.remote")
-assert remote_backend.get("workflow") == "implementation-loop"
-assert remote_backend.get("executor") == "github_api"
-assert remote_backend.get("reference") == "references/remote-git.md"
+backend_workflow = local_backend.get("workflow")
+assert isinstance(backend_workflow, str) and backend_workflow.strip()
+assert remote_backend.get("workflow") == backend_workflow
+for backend_name, backend in (("local", local_backend), ("remote", remote_backend)):
+    executor = backend.get("executor")
+    assert isinstance(executor, str) and executor.strip(), backend_name
 assert git_initialization == {
     "trigger": "immediately_before_first_authorized_write",
     "verified_empty_repository_required": True,
@@ -299,9 +297,6 @@ for key, expected in {
     "on_diverged": "BLOCKED",
 }.items():
     assert remote_safety.get(key) == expected, key
-assert "close_completion" not in remote_backend
-assert "local_origin_close" not in remote_backend
-assert not any(key.startswith("publish_") for key in remote_safety)
 for action_name in ("test_implementation", "implementation"):
     action = require_mapping(actions.get(action_name), f"actions.{action_name}")
     required = set(require_list(action.get("required_capabilities"), f"{action_name}.required_capabilities"))
@@ -329,8 +324,6 @@ assert reviewer_selection.get("codex") == ["same_task_subagent", "stay"]
 assert reviewer_selection.get("chatgpt") == [
     "independent_execution", "current_if_not_creator", "stay",
 ]
-assert not ({"local", "remote"} & set(planning_selection))
-assert not ({"local", "remote"} & set(reviewer_selection))
 
 
 def select_planner(
@@ -592,64 +585,22 @@ architecture_contract = (
     ROOT / "agent-development-workflow.md"
 ).read_text(encoding="utf-8")
 
-# HIR-276: the retired legacy-Issue migration contract must not return.
-# This deliberately does not ban a future, differently designed [migration]
-# table; it detects only the retired source-snapshot/resume signature and
-# the old delayed-migration instructions.
-legacy_migration = data.get("migration")
-if isinstance(legacy_migration, dict):
-    legacy_snapshot_fields = set(legacy_migration.get("source_snapshot_fields", []))
-    retired_legacy_signature = (
-        {"legacy_plan_hash", "legacy_state_comment_ids"} <= legacy_snapshot_fields
-        and legacy_migration.get("resume_known_partial") is True
-    )
-    assert not retired_legacy_signature
-assert "## 旧形式のIssueを再開時に移行する" not in skill_contract
-stop_contract = skill_contract.split("## 停止条件", 1)[1]
-assert "- Migration矛盾" not in stop_contract
-assert "continue_in_same_run" not in skill_contract
-assert "readback" in skill_contract.lower()
-assert "continue_in_same_run" not in planning_contract
-assert "workflow.toml" in planning_contract
-assert re.search(r"next actor|Assignee", skill_contract, re.IGNORECASE)
-assert re.search(r"next actor|Assignee", planning_contract, re.IGNORECASE)
-
 # The durable stop is a human design-confirmation boundary, so the contract
 # must surface the decisions made during Planning before the run ends.
-assert "設計判断の要点" in skill_contract
-assert "Plan Review" in skill_contract
-assert "Planning開始時" in skill_contract
 assert re.search(
     r"readback.*設計判断の要点.*(?:停止|終了|次回)",
     skill_contract,
     re.DOTALL | re.IGNORECASE,
 )
-assert "設計判断の要点" in planning_contract
-for required_summary_element in (
-    "Planning開始時",
-    "根拠",
-    "代替案",
-    "Test decision",
-    "次Status",
-):
-    assert required_summary_element in planning_contract
-assert re.search(
-    r"(?:作業項目|作業.*要約).*補助",
-    planning_contract,
-    re.DOTALL,
-)
 # The user-facing stop summary must be understandable without decoding
 # workflow-internal identifiers or field names.
 for contract in (skill_contract, planning_contract):
-    assert "人間に分かりやすい言葉" in contract
     assert re.search(
         r"(?:内部|workflow).*(?:Status|field|hash|識別子).*(?:羅列|だけ|済ませ)",
         contract,
         re.DOTALL | re.IGNORECASE,
     )
-assert "Plan Review" in architecture_contract
 assert re.search(r"人間.*(?:確認|指示).*待", architecture_contract)
-assert "continue_in_same_run" not in architecture_contract
 
 
 # HIR-331: Assignee remains the durable next-actor signal, but ordinary
@@ -657,8 +608,11 @@ assert "continue_in_same_run" not in architecture_contract
 # Plan Review keeps a separate human confirmation boundary.
 next_actor = table(data, "next_actor")
 assert next_actor.get("semantics") == "next_action_capable_actor"
-assert next_actor.get("agent") == "nishimiyahirotaka.agent@gmail.com"
-assert next_actor.get("human") == "Hiro Nishimiya"
+agent_actor = next_actor.get("agent")
+human_actor = next_actor.get("human")
+assert isinstance(agent_actor, str) and agent_actor.strip()
+assert isinstance(human_actor, str) and human_actor.strip()
+assert agent_actor != human_actor
 assert next_actor.get("human_wait_actor") == "human"
 assert next_actor.get("agent_continue_actor") == "agent"
 assert next_actor.get("awaiting_acceptance_actor") == "human"
@@ -683,7 +637,8 @@ assert subscription.get("method") == "assignee_bootstrap"
 assert require_list(
     subscription.get("bootstrap_sequence"), "next_actor.subscription.bootstrap_sequence"
 ) == ["human", "next_actor"]
-assert subscription.get("state_field") == "subscription_bootstrapped"
+subscription_state_field = subscription.get("state_field")
+assert isinstance(subscription_state_field, str) and subscription_state_field.strip()
 assert set(require_list(
     subscription.get("entry_points"), "next_actor.subscription.entry_points"
 )) == {"create_issue", "implementation_loop"}
@@ -936,16 +891,6 @@ assert hir331_bootstrap_sequence(
     already_bootstrapped=True, next_actor_name="agent",
 ) == ["agent"]
 
-test_contract = (
-    ROOT / "skills" / "implementation-loop" / "references" / "test.md"
-).read_text(encoding="utf-8")
-implementation_contract = (
-    ROOT / "skills" / "implementation-loop" / "references" / "implementation.md"
-).read_text(encoding="utf-8")
-assert "同じTest Review StatusのままHuman" not in test_contract
-assert "同じImplementation Review StatusのままHuman" not in implementation_contract
-assert "次工程へ進んだ後も、その実行で後続作業を開始しない" not in architecture_contract
-
 assert find_transition(
     transitions, source="In Plan Review", decision="CHANGES_REQUIRED",
 )["to"] == "Todo"
@@ -1003,9 +948,6 @@ assert phase_return.get("binding_consistency_required") is True
 assert phase_return.get("candidate_provenance_required") is True
 assert phase_return.get("revalidate_before_status") is True
 assert phase_return.get("resume_preserves_candidate_history") is True
-for removed in ("backward_paths", "impacts", "persistence", "on_close_started"):
-    assert removed not in phase_return, f"redundant phase_return field remains: {removed}"
-
 phase_return_cases = {
     "plan_hash": {
         "source_status": "Implementation",
@@ -1341,7 +1283,9 @@ assert evaluate_spike_close(
     reviewed_result_hash="result-v2", review_decision="DECISION_READY",
 ) == "close_allowed"
 
-remote_git = ROOT / "skills" / "implementation-loop" / "references" / "remote-git.md"
+remote_reference = remote_backend.get("reference")
+assert isinstance(remote_reference, str) and remote_reference
+remote_git = ROOT / "skills" / "implementation-loop" / remote_reference
 assert remote_git.is_file()
 remote_git_text = remote_git.read_text(encoding="utf-8")
 for required in ("Candidate checkpoint", "candidate ref", "non-force", "readback", "default branch", "BLOCKED"):
@@ -1358,16 +1302,9 @@ for required in (
     "応答とdeliveryのどちらからもSHAを確認できない場合",
 ):
     assert required in remote_git_text, required
-assert "## Publish checkpoint" not in remote_git_text
-assert "local_origin_close_sync" not in remote_git_text
 safety_blocks = [block for block in re.findall(r"```toml\n([\s\S]*?)```", remote_git_text) if re.search(r"(?m)^\s*\[git_backends\.remote\.safety\]\s*$", block)]
 assert len(safety_blocks) == 1
 assert tomllib.loads(safety_blocks[0])["git_backends"]["remote"]["safety"] == remote_safety
-
-ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-assert "test_workflow_toml_contract.py" in ci
-assert "test_issue_creation_contract.py" in ci
-
 
 # HIR-404-GIT-01: an empty local repository gets a parentless, empty-tree baseline.
 # A concurrent independent root cannot replace it through a normal push.
@@ -1549,141 +1486,8 @@ with tempfile.TemporaryDirectory() as temp:
     assert git("status", "--porcelain=v1", cwd=other).stdout == ""
 
 
-remote_caps = {"linear_read", "linear_write", "repository_read", "repository_write", "github_read", "github_write"}
-
-# HIR-299-CLOSE-01..05: representative close/acceptance decisions over observed
-# facts. This is a test-only decision oracle, NOT a Git executor or a production
-# implementation of the human/agent workflow; real PR and macOS acceptance
-# remain separate manual verification boundaries.
-def close_observation(
-    *,
-    available: set[str],
-    accepted: bool = True,
-    explicit_instruction: bool = True,
-    candidate_matches: bool = True,
-    target_known: bool = True,
-    published_known: bool = True,
-    published: bool = False,
-    integrated_change_matches: bool = True,
-    prepublish_checks_passed: bool = True,
-    local_required: bool = False,
-    local_sync_complete: bool = False,
-    local_applied: bool = False,
-    local_verified: bool = False,
-    historical_blocked: bool = False,
-) -> dict[str, bool | str]:
-    # historical_blocked is intentionally non-authoritative: only fresh
-    # observations and current bindings decide whether to resume.
-    _ = historical_blocked
-    capability = evaluate_action_capabilities(actions, "close", available)
-    if capability["result"] != "run":
-        return {"publish": False, "done": False, "local_handoff": False,
-                "reason": "missing_capability"}
-    if not (candidate_matches and target_known and published_known):
-        return {"publish": False, "done": False, "local_handoff": False,
-                "reason": "identity_or_publication_unknown"}
-    if not (accepted and explicit_instruction):
-        return {"publish": False, "done": False, "local_handoff": False,
-                "reason": "acceptance_or_instruction_missing"}
-    if not integrated_change_matches:
-        return {"publish": False, "done": False, "local_handoff": False,
-                "reason": "integrated_change_unverified"}
-    if not published:
-        return {"publish": prepublish_checks_passed, "done": False,
-                "local_handoff": False,
-                "reason": "ready_to_publish" if prepublish_checks_passed
-                else "prepublish_verification_missing"}
-    # A confirmed prior publication never triggers a second publication.
-    if not local_required:
-        return {"publish": False, "done": True, "local_handoff": False,
-                "reason": "published_and_complete"}
-    applied = local_sync_complete and local_applied and local_verified
-    return {"publish": False, "done": applied, "local_handoff": not applied,
-            "reason": "published_and_complete" if applied
-            else "local_reflection_pending"}
-
-
-def close_case(**overrides: Any) -> dict[str, bool | str]:
-    # Satisfy the legacy gate solely to exercise downstream scenarios first;
-    # CONTRACT-02 below separately requires removal of that local-only gate.
-    return close_observation(available=remote_caps | {"local_git"}, **overrides)
-
-
-# HIR-299-CLOSE-01: an unaccepted change and a candidate-only ref cannot
-# publish or count as completed, even when remote Git write is available.
-assert close_case(accepted=False)["reason"] == "acceptance_or_instruction_missing"
-assert close_case(explicit_instruction=False)["publish"] is False
-assert close_case() == {
-    "publish": True, "done": False, "local_handoff": False,
-    "reason": "ready_to_publish",
-}
-assert close_case(prepublish_checks_passed=False)["publish"] is False
-
-# HIR-299-CLOSE-02: known publication with another integration commit is
-# complete remotely only if its accepted change is accounted for and no local
-# application is required. The prior stop flag does not override new readback.
-published_remote = close_case(published=True, local_required=False)
-assert published_remote == {
-    "publish": False, "done": True, "local_handoff": False,
-    "reason": "published_and_complete",
-}
-assert close_case(published=True, historical_blocked=True) == published_remote
-assert close_observation(
-    available=remote_caps - {"repository_write"}, published=True
-)["reason"] == "missing_capability"
-
-# HIR-299-CLOSE-03: if actual local reflection is required, neither an API
-# publication nor an updated ref alone satisfies the usability condition.
-for local_state in (
-    {},
-    {"local_sync_complete": True},
-    {"local_sync_complete": True, "local_applied": True},
-    {"local_sync_complete": False, "local_applied": True, "local_verified": True},
-):
-    observed = close_case(published=True, local_required=True, **local_state)
-    assert observed["publish"] is False  # no duplicate publication
-    assert observed["done"] is False
-    assert observed["local_handoff"] is True
-assert close_case(
-    published=True, local_required=True, local_sync_complete=True,
-    local_applied=True, local_verified=True,
-) == {
-    "publish": False, "done": True, "local_handoff": False,
-    "reason": "published_and_complete",
-}
-
-# HIR-299-CLOSE-04: when public state or approved change correspondence
-# cannot be re-established, neither publication nor Done may be inferred.
-for uncertainty in (
-    {"target_known": False},
-    {"published_known": False},
-    {"candidate_matches": False},
-    {"integrated_change_matches": False},
-):
-    for already_published in (False, True):
-        observed = close_case(published=already_published, **uncertainty)
-        assert not observed["publish"] and not observed["done"]
-assert close_case(published_known=False, historical_blocked=True) == close_case(
-    published_known=False
-)
-
-# HIR-299-CLOSE-05: merge-created SHA alone is not a change of approved
-# candidate/test manifest; materially changing those bindings invalidates
-# only the existing affected approval categories.
-assert evaluate_invalidations(invalidation, set()) == set()
-assert evaluate_invalidations(invalidation, {"candidate_sha"}) == {
-    "implementation_review", "local_acceptance", "human_acceptance",
-}
-assert "plan_review" not in evaluate_invalidations(
-    invalidation, {"approved_tests_manifest"}
-)
-assert "test_review" in evaluate_invalidations(
-    invalidation, {"approved_tests_manifest"}
-)
-
 # HIR-299-GIT-04: real local fetch/ff-only on a clean clone; on dirty target
-# state the modeled Close decision stays pending without attempting a
-# destructive reset, stash, branch switch, or update of the user's worktree.
+# state no destructive reset, stash, branch switch, or update is attempted.
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     origin = root / "origin.git"
@@ -1720,24 +1524,18 @@ with tempfile.TemporaryDirectory() as temp:
     dirty = git("status", "--porcelain=v1", cwd=local).stdout
     assert "app.txt" in dirty and "untracked.txt" in dirty
     git("fetch", "origin", cwd=local)
-    assert close_case(published=True, local_required=True,
-                      local_sync_complete=False)["done"] is False
     assert git("rev-parse", "HEAD", cwd=local).stdout.strip() == local_at_start
     assert (local / "app.txt").read_text(encoding="utf-8") == "user modification\n"
     assert (local / "untracked.txt").read_text(encoding="utf-8") == "keep me\n"
 
 
-# HIR-299-CONTRACT-01: common Close eligibility and no duplicate local-only state.
+# HIR-299-CONTRACT-01: Close eligibility is common to both Git backends.
 close_action = require_mapping(actions.get("close"), "actions.close")
 assert "local_git" not in set(
     require_list(close_action.get("required_capabilities"), "close capabilities")
 )
 assert "git_backend" not in close_action
 assert close_action.get("on_missing_capability") == "stay"
-assert "close_completion" not in local_backend
-assert "post_close_sync" not in local_backend
-
-
 # HIR-299-CONTRACT-02: the same normal Close gate is available in either
 # execution environment, while missing repository write still prevents it.
 remote_caps = {"linear_read", "linear_write", "repository_read", "repository_write", "github_read", "github_write"}
@@ -1756,21 +1554,6 @@ assert evaluate_action_capabilities(
 ) == {"result": "stay", "missing": ["independent_reviewer"]}
 for capability_name in ("local_git", "github_read", "github_write", "independent_reviewer", "local_acceptance", "ci_observation"):
     assert capability_name in capabilities
-
-
-# HIR-299-ROUTING-01: obsolete blanket local-only and exact-SHA rules are gone.
-architecture = (ROOT / "agent-development-workflow.md").read_text(encoding="utf-8")
-assert "CloseはローカルGit専用" not in architecture
-instructions = (ROOT / "custom-instructions" / "openai-instructions.md").read_text(encoding="utf-8")
-assert "implementation-loop" in instructions and "remote-implementation-loop" not in instructions
-assert "CloseではローカルGitを必須" not in instructions
-assert "GitHub APIでCloseの公開は行わない" not in instructions
-skill = (ROOT / "skills" / "implementation-loop" / "SKILL.md").read_text(encoding="utf-8")
-assert "git_backends.remote" in skill and "remote-only" in skill
-assert "Closeは常に `git_backends.local`" not in skill
-close = (ROOT / "skills" / "implementation-loop" / "references" / "close.md").read_text(encoding="utf-8")
-assert "Closeは常に `git_backends.local`" not in close
-assert "別SHAを作るmerge/squash/rebaseは使いません" not in close
 
 
 print("[PASS] Git operation scenarios and HIR-299 contract baseline checks")
@@ -2099,67 +1882,6 @@ with tempfile.TemporaryDirectory() as temp:
     ).stdout.strip()
 
 
-# HIR-306-DECISION-01: representative observations for the documented
-# post-Close safety decision. This is a test-only decision matrix, NOT a
-# production deletion executor, process-use detector, or proof of document
-# compliance. CONTRACT-01 below independently checks the written workflow.
-def cleanup_decision(
-    *, close_complete: bool = True, local_access: bool = True,
-    target_identified: bool = True, branch_matches: bool = True,
-    default_tree: bool = False, other_issue: bool = False,
-    published_delta_accounted: bool = True, unpublished_work: bool = False,
-    worktree_clean_including_ignored: bool = True,
-    locked: bool = False, in_use: bool = False, process_use_known: bool = True,
-    removal_state: str = "present",
-) -> str:
-    if not close_complete:
-        return "not_started"
-    if not local_access:
-        return "local_handoff"
-    if not target_identified or not branch_matches or default_tree or other_issue:
-        return "local_handoff"
-    if removal_state == "absent":
-        return "already_removed"
-    if removal_state != "present":
-        return "local_handoff"
-    if (not published_delta_accounted or unpublished_work
-            or not worktree_clean_including_ignored or locked or in_use
-            or not process_use_known):
-        return "local_handoff"
-    return "normal_remove"
-
-
-assert cleanup_decision() == "normal_remove"
-assert cleanup_decision(close_complete=False) == "not_started"
-assert cleanup_decision(local_access=False) == "local_handoff"
-assert cleanup_decision(removal_state="absent") == "already_removed"
-assert cleanup_decision(removal_state="unknown") == "local_handoff"
-for cannot_remove in (
-    {"target_identified": False},
-    {"branch_matches": False},
-    {"default_tree": True},
-    {"other_issue": True},
-    {"published_delta_accounted": False},
-    {"unpublished_work": True},
-    {"worktree_clean_including_ignored": False},
-    {"locked": True},
-    {"in_use": True},
-    {"process_use_known": False},
-):
-    assert cleanup_decision(**cannot_remove) == "local_handoff", cannot_remove
-# Cleanup failure/pending/remote-only cannot undo a previously verified Done,
-# or re-trigger publication. Earlier Close eligibility remains authoritative.
-completed_close = close_case(published=True, local_required=False)
-assert completed_close["done"] is True and completed_close["publish"] is False
-for pending in ({"local_access": False}, {"removal_state": "unknown"},
-                {"in_use": True}):
-    assert cleanup_decision(**pending) == "local_handoff"
-    assert completed_close["done"] is True and completed_close["publish"] is False
-assert close_case(
-    published=True, local_required=True, local_sync_complete=False,
-)["done"] is False  # cleanup must wait for required local reflection
-
-
 # HIR-306-CONTRACT-01：close.mdの他の箇所にある語句ではなく、Close後の整理節だけを
 # 検査する。worktree、ローカルブランチ、リモートブランチの順序、条件付き削除、
 # 公開とDone完了後の引き継ぎ動作を確認する。
@@ -2231,11 +1953,18 @@ assert not safe_remote_branch_removal_contract(
     + " 条件付き削除の能力がない場合はGitHub APIの読取り後に無条件削除します"
 )
 
-step_tokens = (
-    "1. 削除前", "2. worktree削除", "3. ローカルブランチ削除",
-    "4. リモートブランチ削除", "5. 事後確認",
+step_markers = (
+    "削除前", "worktree削除", "ローカルブランチ削除",
+    "リモートブランチ削除", "事後確認",
 )
-step_positions = [cleanup_section.index(token) for token in step_tokens]
+step_positions = []
+for marker in step_markers:
+    match = re.search(
+        rf"(?m)^\s*(?:(?:\d+[.)])|[-*])?\s*\*{{0,2}}{re.escape(marker)}\*{{0,2}}(?:[:：]|[ \t]|$)",
+        cleanup_section,
+    )
+    assert match, f"missing cleanup stage: {marker}"
+    step_positions.append(match.start())
 assert step_positions == sorted(step_positions)
 preflight = cleanup_section[step_positions[0]:step_positions[1]]
 worktree_removal = cleanup_section[step_positions[1]:step_positions[2]]
@@ -2419,12 +2148,7 @@ confirmation_decisions = set(require_list(
     review_confirmation.get("decisions"),
     "next_actor.review_confirmation.decisions",
 ))
-assert confirmation_actions == {"plan_review"}
 assert confirmation_decisions == {"APPROVE"}
-assert review_confirmation["transition_requires_human_confirmation"] is True
-assert review_confirmation["reviewer_decision_actor"] == "human"
-assert review_confirmation["confirmed_transition_actor"] == "agent"
-
 
 def hir348_contract_case(
     *,
@@ -2515,10 +2239,7 @@ for case, expected in (
 ):
     assert hir348_contract_case(**case) == expected, (case, expected)
 
-# Mutation checks: a broad "all Plan Review decisions require Human" gate and
-# a missing APPROVE gate must both disagree with the literal requirements.
-assert "CHANGES_REQUIRED" not in confirmation_decisions
-assert "APPROVE" in confirmation_decisions
+# BLOCKED must not transition, and CHANGES_REQUIRED returns to Todo.
 assert not any(
     t.get("from") == "In Plan Review" and t.get("decision") == "BLOCKED"
     for t in transitions

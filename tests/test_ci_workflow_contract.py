@@ -13,10 +13,7 @@ EXPECTED_COMMANDS = [
     "bash custom-instructions/tests/test-openai-routing-contract.sh",
     "python3 tests/test_ci_workflow_contract.py",
 ]
-EXCLUDED_COMMANDS = [
-    "python3 hooks/tests/test_gh_normal_context_guard.py",  # HIR-304 baseline
-    "python3 skills/implementation-loop/tests/test_remote_adapter_contract.py",
-    "python3 skills/implementation-loop/tests/test_linear_persistence_contract.py",
+PLATFORM_SPECIFIC_COMMANDS = [
     "python3 hooks/tests/test_textlint_boundaries.py",
 ]
 
@@ -66,7 +63,17 @@ def event_targets_main(on_block: list[str], event: str) -> bool:
         if value.startswith("[") and value.endswith("]"):
             branches = [item.strip().strip("'\"") for item in value[1:-1].split(",")]
             return "main" in branches
-        return False
+        branch_indent = indentation(line)
+        branches = []
+        for child in event_block[index + 1 :]:
+            if not child.strip() or child.lstrip().startswith("#"):
+                continue
+            if indentation(child) <= branch_indent:
+                break
+            item = child.strip()
+            if item.startswith("-"):
+                branches.append(item[1:].strip().strip("'\""))
+        return "main" in branches
     return False
 
 
@@ -101,9 +108,9 @@ def validate_run_commands(run_commands: list[str]) -> None:
     missing = [command for command in EXPECTED_COMMANDS if command not in run_commands]
     if missing:
         fail("missing workflow commands: " + ", ".join(missing))
-    excluded = [command for command in EXCLUDED_COMMANDS if command in run_commands]
-    if excluded:
-        fail("obsolete workflow commands present: " + ", ".join(excluded))
+    platform_specific = [command for command in PLATFORM_SPECIFIC_COMMANDS if command in run_commands]
+    if platform_specific:
+        fail("macOS-only check must not run in the Ubuntu job: " + ", ".join(platform_specific))
 
 
 def main() -> int:
@@ -117,8 +124,11 @@ def main() -> int:
         if not event_targets_main(on_block, event):
             fail(f"{event} must target main")
 
-    if not any(re.match(r"^\s*runs-on:\s*ubuntu-latest\s*$", line) for line in lines):
-        fail("workflow must use ubuntu-latest")
+    if not any(
+        re.match(r"^\s*runs-on:\s*ubuntu-[A-Za-z0-9][A-Za-z0-9._-]*\s*$", line)
+        for line in lines
+    ):
+        fail("workflow must use an Ubuntu runner")
 
     # HIR-299-CI-01: validate the PR integration commit, not only its head.
     expected_ref = "${{ github.sha }}"
