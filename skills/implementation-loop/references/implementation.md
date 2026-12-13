@@ -6,21 +6,11 @@
 
 実装ではapproved testsを変更対象から除外し、Planで承認された範囲だけを変更します。実装中に未承認の仕様変更が必要になった場合は継続せず、確認結果と現在の承認・対象の版の対応に基づき受理済み `workflow.toml[phase_return]` でPlanningへの差戻しを判断します。原因と戻り先が確定しない場合はStatusを推測して変更しません。
 
-修正回は、親から渡された必須対応指摘だけを修正対象とし、承認済みPlanの範囲を維持します。指摘を満たすためにPlan外の変更が必要な場合は、独断で範囲を広げず停止して親へ報告します。
+修正回は必須指摘とPlanの範囲を渡し、Plan外の変更が必要なら親が判断します。
 
 ローカル環境でしか実行できない操作が必要な場合も、ローカルであることだけでは停止主体を決めません。人間がGUI操作やローカルAgent起動などのトリガーを行う必要がある間だけHumanをnext actorとして停止し、トリガー完了後にAgentだけで継続可能ならAgentへ戻します。
 
-実装後は次を確認します。
-
-- Planとの対応
-- 変更パスと対象範囲
-- Approved testsが不変であること
-- 実行可能な自動検証
-- CIで検証したコミットと今回の候補コミットのSHA
-- ローカル環境でしかできない検証と人間による受入確認で未確認の事項
-- 実際に利用する手順・呼び出し経路、仕様への影響、原因の調査、関連する基準文書の更新について、Planで必要とされた項目
-
-未実行の検証をPASSにしません。環境制約で予定した検証ができない場合は、実装不良と区別し、同じ目的・証拠水準を満たす通常の利用経路や受入確認での代替を優先します。確認できない事項は未検証のまま引き継ぎます。検証範囲・受入基準を緩和する場合は人間の明示承認を得て、実質的な変更には通常の再承認手順を適用します。
+作業担当に [Implementer: Implementation](implementer/implementation.md) を渡します。親は同文書に示す確認項目について、実際の証拠、Plan、変更パス、approved tests、CIとcandidate SHA、未検証事項を照合します。検証範囲・受入基準を緩和する場合はHumanの明示承認を得て、実質的な変更には通常の再承認手順を適用します。
 
 ### 異常時の診断
 
@@ -33,7 +23,7 @@
 - 総当たりまたは全走査が必要になる
 - 原因未特定のまま変更が必要、またはcode・environment・observationのどの層の問題か識別できない
 
-通常の仮説検証で一度失敗しただけでは診断へ移しません。Diagnosticは観測事実、矛盾、可能性の高い原因区分、原因を区別する最小の実験1〜3件、処置を返します。処置は現行Planで続行、Planningへ差戻し、外部またはHuman対応、判断不能に分類します。親エージェントは原因と戻り先が確定した場合だけ `workflow.toml[phase_return]` を適用し、next actor規則に従います。判断不能ならStatusを変更せず停止します。Diagnosticは新しいLinear Statusを作らず、Linearの更新も行いません。
+通常の仮説検証で一度失敗しただけでは診断へ移しません。Diagnosticへ [Analyst: Diagnostic](analyst/diagnostic.md) を渡します。親エージェントは現行Plan維持、Planningへ差戻し、外部またはHuman対応、判断不能の処置に対応付け、原因と戻り先が確定した場合だけ `workflow.toml[phase_return]` を適用し、next actor規則に従います。判断不能ならStatusを変更せず停止します。Diagnosticは新しいLinear Statusを作りません。
 
 ## 前の作業工程へ戻す共通手順
 
@@ -74,9 +64,7 @@ APPROVEは現在の候補コミットのSHAと対応付けてapprovalに保存�
 
 Implementation Reviewでは追加のHuman確認gateを要求しません。`APPROVE` の判定を現在のcandidate SHAへbindingして保存した後、既存transitionを適用して `Awaiting Acceptance` へ遷移し、Humanをnext actorとしてAssignee・Status・deliveryをreadbackした時点で停止します。
 
-Implementation Reviewの出力はJSON objectのみとし、`phase`、`issue`、`mode`、`test_decision`、`relations_snapshot`、`candidate_commit`、`review_context`、`decision`、`findings`、`blocker`、`approved_tests` を含めます。`test_decision` は `Test not required`、`relations_snapshot` と `approved_tests` はnullとし、親から渡された `candidate_commit` と `review_context` を維持します。判定は `APPROVE`、`CHANGES_REQUIRED`、`BLOCKED` とします。正判定では指摘を空配列、`blocker` をnullにします。変更要求には `id`、`category`、`evidence`、`impact`、`required_change` を持つ指摘を1件以上含めます。`category` は `acceptance`、`safety`、`bug`、`scope-removal` のいずれかです。BLOCKEDには指摘を空にして理由を `blocker` に記録します。
-
-例外診断は観測事実、矛盾、原因区分（実装／テスト／環境／観測／不明）、識別に必要な最小の実験1〜3件と各実験が区別する仮説、処置を返します。処置は `continue current Plan`、`return to Planning`、`external or Human`、`undetermined` のいずれかです。原因・戻り先が定まらない場合は `undetermined` とし、状態を提案しません。
+Reviewerへ [Analyst: Implementation Review](analyst/implementation-review.md) を渡し、出力契約に従った判定を候補SHAへbindingします。
 
 Test requiredではImplementation Reviewを行わず、実装完了判定を `workflow.toml` へ適用します。
 

@@ -52,24 +52,15 @@ Planningと独立レビューの経路は、実際の実行クライアントを
 
 ### 作業担当への委任
 
-作業担当を起動するときは、Issue、Mode、作業フェーズ、承認済みPlan、変更許可範囲を渡します。実装では承認済みテストと候補の基準SHAを、修正回では対応必須のレビュー指摘を加えます。工程固有の参照文書は相対パスを委任文に列挙し、別の作業領域から参照できない場合は該当する本文を委任文へ含めます。関係しない参照文書は渡しません。
+作業担当を起動するときは、Issue、Mode、作業フェーズ、承認済みPlan、変更許可範囲を渡します。実装では承認済みテストと候補の基準SHAを、修正回では対応必須のレビュー指摘を加えます。次の担当者・工程に対応する参照文書1件だけを委任文に明示します。必要な共通契約・mode固有の該当箇所だけを追加し、別の作業領域から参照できない場合は該当本文を含めます。親用の工程文書や無関係な指示は一括で渡しません。
 
-検証報告では、固定待機を使った場合はその理由とタイムアウトを示します。失敗調査または実行時検証で診断情報が必要な場合は、終了状態、標準エラーまたは安全なエラー情報、エラーコード、失敗工程を失わず報告します。
+- Test Implementation: [implementer/test-implementation.md](references/implementer/test-implementation.md)
+- Implementation: [implementer/implementation.md](references/implementer/implementation.md)
+- Spike: [implementer/spike.md](references/implementer/spike.md)
 
-作業担当は次の形式で結果を返します。
+Analystへ委任する場合も同様に、Planningは [analyst/planning.md](references/analyst/planning.md)、Plan Reviewは [analyst/plan-review.md](references/analyst/plan-review.md)、Test Reviewは [analyst/test-review.md](references/analyst/test-review.md)、Implementation Reviewは [analyst/implementation-review.md](references/analyst/implementation-review.md)、Spike Result Reviewは [analyst/spike-result-review.md](references/analyst/spike-result-review.md)、Diagnosticは [analyst/diagnostic.md](references/analyst/diagnostic.md) を明示します。
 
-```text
-STATUS: IMPLEMENTED | BLOCKED
-PHASE: tests-only | implementation | spike
-CHANGES:
-- ファイル単位の変更要約。なければ `none`
-VALIDATION:
-- command / check: PASS | FAIL | NOT_RUN - 根拠または理由
-RISKS:
-- 残るリスク。なければ `none`
-BLOCKER:
-- 停止理由と必要な判断。なければ `none`
-```
+作業担当の共通報告契約は `agents/implementer.toml` に従います。
 
 Markdownへ同じ状態遷移表・失効表を複製しません。Markdownでは判断する内容を定義し、TOMLでは判断後の機械的な処理を定義します。
 
@@ -140,7 +131,7 @@ Approved tests manifestは、リポジトリ相対パスを辞書順に並べ、
 未完了Issueの進行中に前の作業フェーズへ戻る必要が確定した場合は、既存のReview判定と通常進行を優先し、それだけでは扱えない差戻しに限り、受理済み `workflow.toml[phase_return]` を適用します。差戻し先は原因と影響した成果物から決め、任意のStatusへ変更してよいという意味ではありません。原因の調査・承認の無効化・候補の保持・途中で停止した書込みの再開は [references/implementation.md](references/implementation.md)、[references/planning.md](references/planning.md)、[references/test.md](references/test.md) を使います。Close開始済み、原因未確定、承認と対象の版が一致しない場合、候補の作成元・変更履歴が不明な場合は停止します。新しい契約は当該HarnessのHuman Acceptanceと公開後の次回実行から適用します。
 
 
-Statusに対応するactionを `workflow.toml` から選び、次の意味判断文書を適用します。
+Statusに対応するactionを `workflow.toml` から選び、親は次の工程制御文書を適用します。委任先へは上記の担当者・工程別文書を渡します。
 
 - Planning/Plan Review: [references/planning.md](references/planning.md)
 - Test Implementation/Test Review: [references/test.md](references/test.md)
@@ -155,7 +146,7 @@ Plan Review、Test Review、normal + Test not requiredのImplementation Review�
 
 CodexではMac／クラウドのどちらでも同じタスク内の独立した `analyst` サブエージェントを使います。診断も同じ `analyst` を別実行で診断担当として起動し、実装担当と兼務させません。`Diagnostic` は工程名であり、別のエージェント定義ではありません。利用できない場合は自己レビューや別のユーザー可視チャットへ切り替えず停止します。ChatGPTでは `workflow.toml` のChatGPT向け独立経路だけを使い、作成者・成果物由来または経路の独立性が不明なら停止します。Git backendの種類によってReviewer選択を変えません。
 
-レビュー判定は各参照文書の語彙だけを使います。承認する場合は指摘事項がないこと、変更を要求する場合は具体的な指摘事項があること、BLOCKEDの場合は判断できない具体的な理由があることを必要とします。
+レビュー判定は対応するAnalyst向け工程文書の語彙だけを使います。承認する場合は指摘事項がないこと、変更を要求する場合は具体的な指摘事項があること、BLOCKEDの場合は判断できない具体的な理由があることを必要とします。
 
 ## 失効
 
