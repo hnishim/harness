@@ -2004,7 +2004,7 @@ for required in (
 # Adding a new approach and removing an existing route are separate decisions;
 # loss of user-visible value requires explicit human approval.
 planning_contract = (
-    ROOT / "skills" / "implementation-loop" / "references" / "planning.md"
+    ROOT / "skills" / "implementation-loop" / "references" / "analyst" / "planning.md"
 ).read_text(encoding="utf-8")
 for required_preservation_term in (
     "既存",
@@ -2032,8 +2032,11 @@ assert re.search(
 
 # Plan Review itself must detect silent loss from a revised Plan; a rule that
 # exists only in the Planning section would not protect the review boundary.
-assert "## Plan Review" in planning_contract
-plan_review_contract = planning_contract.split("## Plan Review", 1)[1]
+plan_review_contract = (
+    ROOT / "skills" / "implementation-loop" / "references" / "analyst" / "plan-review.md"
+).read_text(encoding="utf-8")
+assert "## Plan Review" in plan_review_contract
+plan_review_contract = plan_review_contract.split("## Plan Review", 1)[1]
 assert re.search(
     r"(?:改訂前|既存).*(?:利用者価値|利用経路|外部挙動).*明示承認.*(?:欠落|失われ)",
     plan_review_contract,
