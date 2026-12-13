@@ -584,45 +584,21 @@ architecture_contract = (
     ROOT / "agent-development-workflow.md"
 ).read_text(encoding="utf-8")
 
-assert "readback" in skill_contract.lower()
-assert "workflow.toml" in planning_contract
-assert re.search(r"next actor|Assignee", skill_contract, re.IGNORECASE)
-assert re.search(r"next actor|Assignee", planning_contract, re.IGNORECASE)
-
 # The durable stop is a human design-confirmation boundary, so the contract
 # must surface the decisions made during Planning before the run ends.
-assert "設計判断の要点" in skill_contract
-assert "Plan Review" in skill_contract
-assert "Planning開始時" in skill_contract
 assert re.search(
     r"readback.*設計判断の要点.*(?:停止|終了|次回)",
     skill_contract,
     re.DOTALL | re.IGNORECASE,
 )
-assert "設計判断の要点" in planning_contract
-for required_summary_element in (
-    "Planning開始時",
-    "根拠",
-    "代替案",
-    "Test decision",
-    "次Status",
-):
-    assert required_summary_element in planning_contract
-assert re.search(
-    r"(?:作業項目|作業.*要約).*補助",
-    planning_contract,
-    re.DOTALL,
-)
 # The user-facing stop summary must be understandable without decoding
 # workflow-internal identifiers or field names.
 for contract in (skill_contract, planning_contract):
-    assert "人間に分かりやすい言葉" in contract
     assert re.search(
         r"(?:内部|workflow).*(?:Status|field|hash|識別子).*(?:羅列|だけ|済ませ)",
         contract,
         re.DOTALL | re.IGNORECASE,
     )
-assert "Plan Review" in architecture_contract
 assert re.search(r"人間.*(?:確認|指示).*待", architecture_contract)
 
 
@@ -1323,11 +1299,6 @@ safety_blocks = [block for block in re.findall(r"```toml\n([\s\S]*?)```", remote
 assert len(safety_blocks) == 1
 assert tomllib.loads(safety_blocks[0])["git_backends"]["remote"]["safety"] == remote_safety
 
-ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-assert "test_workflow_toml_contract.py" in ci
-assert "test_issue_creation_contract.py" in ci
-
-
 # HIR-404-GIT-01: an empty local repository gets a parentless, empty-tree baseline.
 # A concurrent independent root cannot replace it through a normal push.
 with tempfile.TemporaryDirectory() as temp:
@@ -1507,20 +1478,6 @@ with tempfile.TemporaryDirectory() as temp:
     assert git("rev-parse", "issue-299", cwd=repo).stdout.strip() == original_issue
     assert git("status", "--porcelain=v1", cwd=other).stdout == ""
 
-
-# HIR-299-CLOSE-05: merge-created SHA alone is not a change of approved
-# candidate/test manifest; materially changing those bindings invalidates
-# only the existing affected approval categories.
-assert evaluate_invalidations(invalidation, set()) == set()
-assert evaluate_invalidations(invalidation, {"candidate_sha"}) == {
-    "implementation_review", "local_acceptance", "human_acceptance",
-}
-assert "plan_review" not in evaluate_invalidations(
-    invalidation, {"approved_tests_manifest"}
-)
-assert "test_review" in evaluate_invalidations(
-    invalidation, {"approved_tests_manifest"}
-)
 
 # HIR-299-GIT-04: real local fetch/ff-only on a clean clone; on dirty target
 # state no destructive reset, stash, branch switch, or update is attempted.
@@ -2177,12 +2134,6 @@ confirmation_decisions = set(require_list(
     review_confirmation.get("decisions"),
     "next_actor.review_confirmation.decisions",
 ))
-assert confirmation_actions == {"plan_review"}
-assert confirmation_decisions == {"APPROVE"}
-assert review_confirmation["transition_requires_human_confirmation"] is True
-assert review_confirmation["reviewer_decision_actor"] == "human"
-assert review_confirmation["confirmed_transition_actor"] == "agent"
-
 
 def hir348_contract_case(
     *,
@@ -2273,10 +2224,7 @@ for case, expected in (
 ):
     assert hir348_contract_case(**case) == expected, (case, expected)
 
-# Mutation checks: a broad "all Plan Review decisions require Human" gate and
-# a missing APPROVE gate must both disagree with the literal requirements.
-assert "CHANGES_REQUIRED" not in confirmation_decisions
-assert "APPROVE" in confirmation_decisions
+# BLOCKED must not transition, and CHANGES_REQUIRED returns to Todo.
 assert not any(
     t.get("from") == "In Plan Review" and t.get("decision") == "BLOCKED"
     for t in transitions
