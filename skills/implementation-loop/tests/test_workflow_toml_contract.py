@@ -293,7 +293,7 @@ for key, expected in {
     "force_update_allowed": False,
     "pre_write_readback_required": True,
     "post_write_readback_required": True,
-    "default_branch_update_before_acceptance": False,
+    "default_branch_update_before_acceptance": True,
     "on_diverged": "BLOCKED",
 }.items():
     assert remote_safety.get(key) == expected, key
@@ -787,8 +787,19 @@ assert hir331_review_transition(
     "disposition": "continue",
 }
 
-# Implementation/Spike review decisions reach Awaiting Acceptance, whose
-# final next actor is Human, so the run stops there without an extra gate.
+# HIR-501: publication moves before Acceptance; the existing transitions
+# still require publication/deployment completion where applicable.
+for publication_source, publication_decision, publication_test, publication_mode in (
+    ("Implementation", "IMPLEMENTATION_COMPLETE", "Test required", None),
+    ("In Implementation Review", "APPROVE", None, "normal"),
+    ("In Implementation Review", "DECISION_READY", None, "spike"),
+):
+    assert find_transition(
+        transitions, source=publication_source, decision=publication_decision,
+        test_decision=publication_test, mode=publication_mode,
+    ).get("requires_publication_if_applicable") is True
+
+# After applicable publication/deployment the final next actor is Human.
 for action, decision, mode in (
     ("implementation_review", "APPROVE", "normal"),
     ("spike_result_review", "DECISION_READY", "spike"),
@@ -806,7 +817,7 @@ for action, decision, mode in (
         "disposition": "stop",
     }
 
-# Test-required implementation completion stops at human Acceptance.
+# Test-required completion reaches human Acceptance after applicable publication.
 implementation_target = transition_target(
     source="Implementation",
     decision="IMPLEMENTATION_COMPLETE",
@@ -823,7 +834,7 @@ assert {
     "disposition": "stop",
 }
 
-# Acceptance failure returns to Agent-owned Implementation and can continue.
+# Acceptance failure returns to Agent-owned Implementation, including after publication.
 failed_acceptance_target = transition_target(
     source="Awaiting Acceptance",
     decision="ACCEPTANCE_FAILED",

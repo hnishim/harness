@@ -2,7 +2,7 @@
 
 ## Implementation
 
-開始時にPlan、approval、Gitの候補コミット、現在有効な受入済みHarnessを再取得します。Test requiredでは `approved_tests_manifest` のpathsと各内容SHA-256をGit上で再計算し、承認版と完全一致することを確認します。不一致なら実装せずTest Review承認を失効させます。
+開始時にPlan、approval、Gitの候補コミット、現在有効な公開済みHarnessを再取得します。Test requiredでは `approved_tests_manifest` のpathsと各内容SHA-256をGit上で再計算し、承認版と完全一致することを確認します。不一致なら実装せずTest Review承認を失効させます。
 
 実装ではapproved testsを変更対象から除外し、Planで承認された範囲だけを変更します。実装中に未承認の仕様変更が必要になった場合は継続せず、確認結果と現在の承認・対象の版の対応に基づき受理済み `workflow.toml[phase_return]` でPlanningへの差戻しを判断します。原因と戻り先が確定しない場合はStatusを推測して変更しません。
 
@@ -41,7 +41,7 @@ Spike以外の汎用差戻しは、未完了normal/bugの `workflow.toml[phase_r
 
 ## 候補コミットの保存
 
-検証後、対象Issue専用の作業ブランチに候補コミットを作成します。ローカルでは他の作業を妨げないworktree／作業領域を使い、remote-only環境では同じGitHub candidate refを使います。公開先を未受入候補にせず、候補コミットの保存は受入確認の対象を確定する操作であり、Doneへの変更やデフォルトブランチへの公開ではありません。
+検証後、Issue専用ブランチに候補を保存します。ローカルでは他の作業を妨げないworktree、remote-onlyでは同じcandidate refを使います。候補保存は公開・Doneではありません。
 
 Deliveryに少なくとも次を保存し、保存後に再取得して内容を確認します。
 
@@ -62,19 +62,21 @@ Normal + Test not requiredだけ独立Implementation Reviewを要求します。
 
 APPROVEは現在の候補コミットのSHAと対応付けてapprovalに保存します。Candidate変更で旧承認は失効します。
 
-Implementation Reviewでは追加のHuman確認gateを要求しません。`APPROVE` の判定を現在のcandidate SHAへbindingして保存した後、既存transitionを適用して `Awaiting Acceptance` へ遷移し、Humanをnext actorとしてAssignee・Status・deliveryをreadbackした時点で停止します。
+Implementation ReviewのAPPROVEはcandidate SHAへbindingし、追加Human確認なしに以下の公開・反映へ進みます。
 
 Reviewerへ [Analyst: Implementation Review](analyst/implementation-review.md) を渡し、出力契約に従った判定を候補SHAへbindingします。
 
-Test requiredではImplementation Reviewを行わず、実装完了判定を `workflow.toml` へ適用します。
+Test requiredではImplementation Reviewを行わず、技術検証後に同じ公開・反映へ進みます。
 
-## Awaiting Acceptance
+## 公開・反映とAwaiting Acceptance
 
-このStatusではHumanをnext actorとしてassignし、現在の候補コミットに対するローカル環境での検証と人間による受入確認を待ちます。AssigneeとHuman待ちの状態が一致しない場合は停止して整合を修復します。
+`requires_publication_if_applicable` の遷移は、[close.md](close.md) の統合・公開・必須反映を完了してから適用し、Humanへassignしてreadbackします。未完了なら元の工程を維持します。再開時はGit・実環境の状態を再取得し、公開済みなら残る反映だけを行います。旧契約で既にAwaiting Acceptanceなら同じ公開・反映を先に完了します。
+
+Awaiting Acceptanceでは、反映済みの候補・統合結果に対するローカル検証とHuman受入を待ちます。Assigneeとの不一致は修復します。
 
 - Local-only検証を現在環境で実行できなければ、候補SHA、必要なコマンド／起動方法、環境、期待結果、未確認理由をdeliveryへ残す
 - CIが成功しただけでは、ローカル環境での検証や人間による受入確認を完了したとは扱わない
-- 人間による受入確認のPASSは、確認対象の候補コミットのSHAと対応付ける
-- FAILの理由を追記専用の履歴に保存し、再開時にImplementationへ戻す
+- Human PASSは反映された候補SHAと統合結果に対応付ける
+- FAILは履歴へ保存しImplementationへ戻す。公開済み履歴を保持し、現mainを踏まえて修正または通常の検証済み切り戻しを行う
 
 Human Acceptance PASSだけではDoneにしません。明示的close指示を受けた後 [close.md](close.md) を適用します。

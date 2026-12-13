@@ -35,7 +35,7 @@ DECISION_READYではapprovalへ次を保存します。
 - `reviewed_result_hash = current_result_hash`
 - Result Review判定
 
-変更要求とBLOCKEDの理由は、追記専用の履歴に保存します。
+公開対象があれば技術検証後に [close.md](close.md) の公開・必須反映を完了し、既存遷移を適用します。結果のみなら公開不要です。変更要求・BLOCKEDは履歴へ保存します。
 
 Reviewerの出力契約は [Analyst: Spike Result Review](analyst/spike-result-review.md) に従います。
 

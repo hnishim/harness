@@ -87,6 +87,7 @@ to = "Todo"
 from = "Implementation"
 decision = "IMPLEMENTATION_COMPLETE"
 test_decision = "Test required"
+requires_publication_if_applicable = true
 to = "Awaiting Acceptance"
 
 [[transitions]]
@@ -99,6 +100,7 @@ to = "In Implementation Review"
 from = "In Implementation Review"
 decision = "APPROVE"
 mode = "normal"
+requires_publication_if_applicable = true
 to = "Awaiting Acceptance"
 
 [[transitions]]
@@ -111,6 +113,7 @@ to = "Implementation"
 from = "In Implementation Review"
 decision = "DECISION_READY"
 mode = "spike"
+requires_publication_if_applicable = true
 to = "Awaiting Acceptance"
 
 [[transitions]]
@@ -333,7 +336,7 @@ candidate_ref_required = true
 force_update_allowed = false
 pre_write_readback_required = true
 post_write_readback_required = true
-default_branch_update_before_acceptance = false
+default_branch_update_before_acceptance = true
 on_diverged = "BLOCKED"
 
 # 前の作業工程へ戻す共通手順。通常の進行・既存のReview判定は置き換えない。

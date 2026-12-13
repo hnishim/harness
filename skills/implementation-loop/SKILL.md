@@ -33,9 +33,9 @@ Planningと独立レビューの経路は、実際の実行クライアントを
 
 ## 実行時に適用するルール
 
-各実行の開始時にLinear Issue、全コメント、Status、Label、依存関係、対象リポジトリを再取得した後、**現在有効な受入済みHarness**にある `skills/implementation-loop/workflow.toml` を読みます。
+各実行の開始時にLinear Issue、全コメント、Status、Label、依存関係、対象リポジトリを再取得した後、**現在有効な公開済みHarness**にある `skills/implementation-loop/workflow.toml` を読みます。
 
-ローカル実行では、SessionStartが受入済みHarnessの実行用設定を `ready` または `updated` と確認できることを開始条件とします。`harness_gate=blocked` の場合は古いHarnessへフォールバックせず、その実装ワークフローを開始しません。リモート実行では、GitHub上の受入済みHarnessを直接取得する従来のルールを維持します。
+ローカル実行では、SessionStartが公開済みHarnessの実行用設定を `ready` または `updated` と確認できることを開始条件とします。`harness_gate=blocked` の場合は古いHarnessへフォールバックせず、その実装ワークフローを開始しません。リモート実行では、GitHub上の公開済みHarnessを直接取得する従来のルールを維持します。
 
 1. `routes` を参照し、Statusに対応するactionを決める
 2. `actions` を参照し、必要な操作と確認が可能か判断する
@@ -43,12 +43,12 @@ Planningと独立レビューの経路は、実際の実行クライアントを
 4. Planningと独立Reviewerを必要とする各Review工程では現在の実行クライアントを確認し、`workflow.toml` のクライアント別選択表で担当経路を決める。Codexでは `analyst` を使い、Plan作成とレビューを別の実行コンテキストで起動する。Git backendは独立に能力から選ぶ
 5. 各参照文書に従い、対象Issueの状況と成果物の内容を判断する
 6. 判断が確定したら、`transitions`、`bindings`、`invalidation` に従い、次のStatusと無効にする承認を決める
-7. 書込み直前に受入済みHarnessを再取得し、開始時と同じルールが適用されることを確認する
+7. 書込み直前に公開済みHarnessを再取得し、開始時と同じルールが適用されることを確認する
 8. 決定した承認状態と次StatusをLinearへ保存し、書込み結果をreadbackして期待どおり永続化されたことを確認する
 9. Status・Assignee・永続状態をreadbackした後、最終next actorが `workflow.toml[next_actor].durable_stop_actor`（Human）ならその実行を停止し、Agentなら他の停止条件がない限り新しいStatusに対応する次actionへ継続する。Done/Canceledでは停止する
 10. Plan ReviewのAPPROVEでは、Reviewer判定とPlan版を確認し、Humanをnext actorとしてassignしたStatus・Assignee・approvalをreadbackした後、実行終了前にチャットへ「設計判断の要点」を出力して停止する。回答の冒頭に、確認した原因と根拠、採用した設計判断と主な理由、現在の状態と次工程を短く示す。Planning開始時の重要な未確定・不明事項と、それぞれを確定した根拠・確定内容を主情報とし、重要な代替案を採用しなかった理由や残る未解決事項があれば併記する。最後にTest decisionとその理由（追加テストが必要か不要かの判断根拠）、次Status／actionを簡潔に示す。原因や内部理由を確認できない場合は不明とし、観測された出力だけから推測しない。送信前に、説明が最新のPlan・Reviewer判定・Status・Assigneeの読み戻しと一致し、実質的な根拠を含むことを確認する。説明は人間に分かりやすい言葉で行い、内部のStatus名・field名・hash等をそのまま羅列するだけで済ませない
 
-当該Issue自身が `workflow.toml` を変更していても、候補上の未受理TOMLをそのIssue自身の制御へ使いません。現在有効な受入済みHarnessの設定で実行を制御し、変更中の候補はレビュー対象の成果物として扱います。新しい契約は公開後の次回実行から有効です。
+当該Issueの候補上のTOMLは、その実行の制御に使いません。開始時の公開済みHarnessを適用し、新契約は公開後の次回実行から有効です。
 
 ### 作業担当への委任
 
@@ -97,9 +97,9 @@ Assigneeは履歴上の担当者ではなく、**次に状態を進めるため�
 フェーズ開始時に、現在の環境で実行できる操作・確認を実際に調べます。
 
 - 通常の候補コミットの保存では、まず `workflow.toml[git_initialization]` を適用し、baselineの新規作成・既存baseline再利用・停止のいずれかを決めます。初期化が必要なら [remote-git.md](references/remote-git.md) の条件をすべて満たし、最初の承認済み書込の直前にだけ行います。その後、ローカルのworktreeとGitを使える場合は `git_backends.local` を使い、それらを使えずGitHubの読取り・書込みが可能な場合は `git_backends.remote` を使います
-- **Closeでは** `workflow.toml[actions.close]` の共通能力を判定し、local Gitまたはremote-only環境で利用可能な `git_backends.remote` のGitHub／Pull Request操作で公開する。公開できるかどうかを作業開始時の環境だけでは決めません
-- 通常IssueではHuman Acceptance PASSと明示Close指示前、Spikeでは現在result版への有効なDECISION_READYと明示Close指示前は公開先を更新しません。唯一の例外は、`workflow.toml[git_initialization]` が許可し、[remote-git.md](references/remote-git.md) の確認を通ったbaseline初期化です。公開対象の変更が実在する場合は承認済みIssueの差分と統合結果を照合し、統合後のコミットSHAが異なるだけでは承認を無効にしません
-- 必要なローカル反映ができない場合は公開済みであることと、未完了の同期・設定適用・利用確認をdeliveryへ記録し、Doneにはしません
+- 公開・反映は [close.md](references/close.md) に従い、必要なGit backendと能力を実行時に判定します
+- `requires_publication_if_applicable` の遷移は、既存の技術的検証・レビューを満たした候補の統合・必須反映後に適用します。受入やClose指示を公開の条件にしません。公開対象のないSpikeは不要です
+- 公開・必須反映未完了なら現在の工程を維持し、deliveryに証跡・再開条件・next actorを記録します
 - 独立したレビュー担当を確保できない場合：現在のレビューステータスを維持し、再開に必要な資料をLinearへ保存して停止します
 - ローカル環境でしかできない検証ができない場合：未検証事項としてdeliveryへ記録して引き継ぎます
 - 厳格プロファイルのレビュー担当を確保できない場合：プロファイルを緩和せずに停止します
@@ -128,7 +128,7 @@ Approved tests manifestは、リポジトリ相対パスを辞書順に並べ、
 
 ### 必要な前フェーズへの差戻し
 
-未完了Issueの進行中に前の作業フェーズへ戻る必要が確定した場合は、既存のReview判定と通常進行を優先し、それだけでは扱えない差戻しに限り、受理済み `workflow.toml[phase_return]` を適用します。差戻し先は原因と影響した成果物から決め、任意のStatusへ変更してよいという意味ではありません。原因の調査・承認の無効化・候補の保持・途中で停止した書込みの再開は [references/implementation.md](references/implementation.md)、[references/planning.md](references/planning.md)、[references/test.md](references/test.md) を使います。Close開始済み、原因未確定、承認と対象の版が一致しない場合、候補の作成元・変更履歴が不明な場合は停止します。新しい契約は当該HarnessのHuman Acceptanceと公開後の次回実行から適用します。
+未完了Issueの進行中に前の作業フェーズへ戻る必要が確定した場合は、既存のReview判定と通常進行を優先し、それだけでは扱えない差戻しに限り、受理済み `workflow.toml[phase_return]` を適用します。差戻し先は原因と影響した成果物から決め、任意のStatusへ変更してよいという意味ではありません。原因の調査・承認の無効化・候補の保持・途中で停止した書込みの再開は [references/implementation.md](references/implementation.md)、[references/planning.md](references/planning.md)、[references/test.md](references/test.md) を使います。Close開始済み、原因未確定、承認と対象の版が一致しない場合、候補の作成元・変更履歴が不明な場合は停止します。
 
 
 Statusに対応するactionを `workflow.toml` から選び、親は次の工程制御文書を適用します。委任先へは上記の担当者・工程別文書を渡します。
@@ -166,7 +166,7 @@ Statusが以前と同じになっただけでは、無効化した承認を復�
 - Local: local Git executor
 - Remote: GitHub candidate ref executor
 
-共通条件は、Issue専用作業ブランチ、候補SHA、基準SHA、変更対象範囲と変更元の確認、強制更新をしないこと、履歴を書き換えないこと、更新後にGitの状態を再取得して確認することです。受入確認前の候補を公開先ブランチに作らず、ローカルでは他の作業を壊さない別作業領域を使います。ローカル／リモートでは同じ作業ブランチを継続します。人間受入前に既定ブランチへ公開しません。`workflow.toml[git_initialization]` が許可するbaseline初期化だけを例外とします。
+共通条件は、Issue専用作業ブランチ、候補・基準SHA、変更範囲・由来の確認、強制更新・履歴書換え禁止、更新後のreadbackです。ローカルは他の作業を壊さない別作業領域を使い、両環境で同じ候補ブランチを継続します。
 
 ## 停止条件
 
