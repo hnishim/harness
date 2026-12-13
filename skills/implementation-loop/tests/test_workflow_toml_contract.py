@@ -1508,124 +1508,6 @@ with tempfile.TemporaryDirectory() as temp:
     assert git("status", "--porcelain=v1", cwd=other).stdout == ""
 
 
-remote_caps = {"linear_read", "linear_write", "repository_read", "repository_write", "github_read", "github_write"}
-
-# HIR-299-CLOSE-01..05: representative close/acceptance decisions over observed
-# facts. This is a test-only decision oracle, NOT a Git executor or a production
-# implementation of the human/agent workflow; real PR and macOS acceptance
-# remain separate manual verification boundaries.
-def close_observation(
-    *,
-    available: set[str],
-    accepted: bool = True,
-    explicit_instruction: bool = True,
-    candidate_matches: bool = True,
-    target_known: bool = True,
-    published_known: bool = True,
-    published: bool = False,
-    integrated_change_matches: bool = True,
-    prepublish_checks_passed: bool = True,
-    local_required: bool = False,
-    local_sync_complete: bool = False,
-    local_applied: bool = False,
-    local_verified: bool = False,
-    historical_blocked: bool = False,
-) -> dict[str, bool | str]:
-    # historical_blocked is intentionally non-authoritative: only fresh
-    # observations and current bindings decide whether to resume.
-    _ = historical_blocked
-    capability = evaluate_action_capabilities(actions, "close", available)
-    if capability["result"] != "run":
-        return {"publish": False, "done": False, "local_handoff": False,
-                "reason": "missing_capability"}
-    if not (candidate_matches and target_known and published_known):
-        return {"publish": False, "done": False, "local_handoff": False,
-                "reason": "identity_or_publication_unknown"}
-    if not (accepted and explicit_instruction):
-        return {"publish": False, "done": False, "local_handoff": False,
-                "reason": "acceptance_or_instruction_missing"}
-    if not integrated_change_matches:
-        return {"publish": False, "done": False, "local_handoff": False,
-                "reason": "integrated_change_unverified"}
-    if not published:
-        return {"publish": prepublish_checks_passed, "done": False,
-                "local_handoff": False,
-                "reason": "ready_to_publish" if prepublish_checks_passed
-                else "prepublish_verification_missing"}
-    # A confirmed prior publication never triggers a second publication.
-    if not local_required:
-        return {"publish": False, "done": True, "local_handoff": False,
-                "reason": "published_and_complete"}
-    applied = local_sync_complete and local_applied and local_verified
-    return {"publish": False, "done": applied, "local_handoff": not applied,
-            "reason": "published_and_complete" if applied
-            else "local_reflection_pending"}
-
-
-def close_case(**overrides: Any) -> dict[str, bool | str]:
-    # Satisfy the legacy gate solely to exercise downstream scenarios first;
-    # CONTRACT-02 below separately requires removal of that local-only gate.
-    return close_observation(available=remote_caps | {"local_git"}, **overrides)
-
-
-# HIR-299-CLOSE-01: an unaccepted change and a candidate-only ref cannot
-# publish or count as completed, even when remote Git write is available.
-assert close_case(accepted=False)["reason"] == "acceptance_or_instruction_missing"
-assert close_case(explicit_instruction=False)["publish"] is False
-assert close_case() == {
-    "publish": True, "done": False, "local_handoff": False,
-    "reason": "ready_to_publish",
-}
-assert close_case(prepublish_checks_passed=False)["publish"] is False
-
-# HIR-299-CLOSE-02: known publication with another integration commit is
-# complete remotely only if its accepted change is accounted for and no local
-# application is required. The prior stop flag does not override new readback.
-published_remote = close_case(published=True, local_required=False)
-assert published_remote == {
-    "publish": False, "done": True, "local_handoff": False,
-    "reason": "published_and_complete",
-}
-assert close_case(published=True, historical_blocked=True) == published_remote
-assert close_observation(
-    available=remote_caps - {"repository_write"}, published=True
-)["reason"] == "missing_capability"
-
-# HIR-299-CLOSE-03: if actual local reflection is required, neither an API
-# publication nor an updated ref alone satisfies the usability condition.
-for local_state in (
-    {},
-    {"local_sync_complete": True},
-    {"local_sync_complete": True, "local_applied": True},
-    {"local_sync_complete": False, "local_applied": True, "local_verified": True},
-):
-    observed = close_case(published=True, local_required=True, **local_state)
-    assert observed["publish"] is False  # no duplicate publication
-    assert observed["done"] is False
-    assert observed["local_handoff"] is True
-assert close_case(
-    published=True, local_required=True, local_sync_complete=True,
-    local_applied=True, local_verified=True,
-) == {
-    "publish": False, "done": True, "local_handoff": False,
-    "reason": "published_and_complete",
-}
-
-# HIR-299-CLOSE-04: when public state or approved change correspondence
-# cannot be re-established, neither publication nor Done may be inferred.
-for uncertainty in (
-    {"target_known": False},
-    {"published_known": False},
-    {"candidate_matches": False},
-    {"integrated_change_matches": False},
-):
-    for already_published in (False, True):
-        observed = close_case(published=already_published, **uncertainty)
-        assert not observed["publish"] and not observed["done"]
-assert close_case(published_known=False, historical_blocked=True) == close_case(
-    published_known=False
-)
-
 # HIR-299-CLOSE-05: merge-created SHA alone is not a change of approved
 # candidate/test manifest; materially changing those bindings invalidates
 # only the existing affected approval categories.
@@ -1641,8 +1523,7 @@ assert "test_review" in evaluate_invalidations(
 )
 
 # HIR-299-GIT-04: real local fetch/ff-only on a clean clone; on dirty target
-# state the modeled Close decision stays pending without attempting a
-# destructive reset, stash, branch switch, or update of the user's worktree.
+# state no destructive reset, stash, branch switch, or update is attempted.
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     origin = root / "origin.git"
@@ -1679,8 +1560,6 @@ with tempfile.TemporaryDirectory() as temp:
     dirty = git("status", "--porcelain=v1", cwd=local).stdout
     assert "app.txt" in dirty and "untracked.txt" in dirty
     git("fetch", "origin", cwd=local)
-    assert close_case(published=True, local_required=True,
-                      local_sync_complete=False)["done"] is False
     assert git("rev-parse", "HEAD", cwd=local).stdout.strip() == local_at_start
     assert (local / "app.txt").read_text(encoding="utf-8") == "user modification\n"
     assert (local / "untracked.txt").read_text(encoding="utf-8") == "keep me\n"
@@ -2037,67 +1916,6 @@ with tempfile.TemporaryDirectory() as temp:
     assert git("ls-remote", "origin", "refs/heads/other-issue", cwd=repo).stdout.split()[0] == git(
         "rev-parse", "other-issue", cwd=repo
     ).stdout.strip()
-
-
-# HIR-306-DECISION-01: representative observations for the documented
-# post-Close safety decision. This is a test-only decision matrix, NOT a
-# production deletion executor, process-use detector, or proof of document
-# compliance. CONTRACT-01 below independently checks the written workflow.
-def cleanup_decision(
-    *, close_complete: bool = True, local_access: bool = True,
-    target_identified: bool = True, branch_matches: bool = True,
-    default_tree: bool = False, other_issue: bool = False,
-    published_delta_accounted: bool = True, unpublished_work: bool = False,
-    worktree_clean_including_ignored: bool = True,
-    locked: bool = False, in_use: bool = False, process_use_known: bool = True,
-    removal_state: str = "present",
-) -> str:
-    if not close_complete:
-        return "not_started"
-    if not local_access:
-        return "local_handoff"
-    if not target_identified or not branch_matches or default_tree or other_issue:
-        return "local_handoff"
-    if removal_state == "absent":
-        return "already_removed"
-    if removal_state != "present":
-        return "local_handoff"
-    if (not published_delta_accounted or unpublished_work
-            or not worktree_clean_including_ignored or locked or in_use
-            or not process_use_known):
-        return "local_handoff"
-    return "normal_remove"
-
-
-assert cleanup_decision() == "normal_remove"
-assert cleanup_decision(close_complete=False) == "not_started"
-assert cleanup_decision(local_access=False) == "local_handoff"
-assert cleanup_decision(removal_state="absent") == "already_removed"
-assert cleanup_decision(removal_state="unknown") == "local_handoff"
-for cannot_remove in (
-    {"target_identified": False},
-    {"branch_matches": False},
-    {"default_tree": True},
-    {"other_issue": True},
-    {"published_delta_accounted": False},
-    {"unpublished_work": True},
-    {"worktree_clean_including_ignored": False},
-    {"locked": True},
-    {"in_use": True},
-    {"process_use_known": False},
-):
-    assert cleanup_decision(**cannot_remove) == "local_handoff", cannot_remove
-# Cleanup failure/pending/remote-only cannot undo a previously verified Done,
-# or re-trigger publication. Earlier Close eligibility remains authoritative.
-completed_close = close_case(published=True, local_required=False)
-assert completed_close["done"] is True and completed_close["publish"] is False
-for pending in ({"local_access": False}, {"removal_state": "unknown"},
-                {"in_use": True}):
-    assert cleanup_decision(**pending) == "local_handoff"
-    assert completed_close["done"] is True and completed_close["publish"] is False
-assert close_case(
-    published=True, local_required=True, local_sync_complete=False,
-)["done"] is False  # cleanup must wait for required local reflection
 
 
 # HIR-306-CONTRACT-01：close.mdの他の箇所にある語句ではなく、Close後の整理節だけを

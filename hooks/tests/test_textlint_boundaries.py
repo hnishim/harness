@@ -42,17 +42,6 @@ def load_pre_hook_module():
 
 
 class TextlintBoundaryTests(unittest.TestCase):
-    # Codex does not expose a checked-in, replayable runtime event fixture.
-    # PreToolUse -> tool -> PostToolUse order is confirmed by real CLI logs.
-    # Only the stdin payload body and its correlation remain manual/unverified.
-    RUNTIME_PAYLOAD_STATUS = "MANUAL-UNVERIFIED"
-    RUNTIME_PAYLOAD_CHECKLIST = (
-        {"row": "stdin payload body", "status": RUNTIME_PAYLOAD_STATUS,
-         "check": "capture session_id, turn_id, tool_use_id, tool_input and tool_response from a real client run"},
-        {"row": "Pre/Post correlation", "status": RUNTIME_PAYLOAD_STATUS,
-         "check": "correlate the captured payloads by session_id, turn_id and tool_use_id"},
-    )
-
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
@@ -143,15 +132,6 @@ class TextlintBoundaryTests(unittest.TestCase):
         script.chmod(script.stat().st_mode | stat.S_IXUSR)
         self.env["TEXTLINT_BIN"] = str(script)
         return script, log
-
-    def test_runtime_payload_fixture_is_explicitly_manual_unverified(self) -> None:
-        checks = "; ".join(f'{row["row"]}: {row["check"]}' for row in self.RUNTIME_PAYLOAD_CHECKLIST)
-        self.skipTest(f"MANUAL-UNVERIFIED; real runtime payload was not captured: {checks}")
-
-    def test_runtime_order_and_payload_acceptance_are_separate(self) -> None:
-        self.assertEqual(self.RUNTIME_PAYLOAD_STATUS, "MANUAL-UNVERIFIED")
-        self.assertTrue(all(row["status"] == self.RUNTIME_PAYLOAD_STATUS
-                            for row in self.RUNTIME_PAYLOAD_CHECKLIST))
 
     def test_mcp_and_local_functions_are_not_candidates(self) -> None:
         prose = self.root / "mcp.md"

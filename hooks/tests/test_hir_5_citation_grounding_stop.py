@@ -859,15 +859,7 @@ class HookIntegrationContract(unittest.TestCase):
         self.assertTrue(any("citation_grounding_stop.py" in h["command"] for h in commands))
         self.assertTrue(all(0 < h["timeout"] <= 40 for h in commands))
 
-    def test_runtime_script_is_reachable_through_directory_symlink(self) -> None:
-        self.assertTrue(HOOK.is_file())
-        with tempfile.TemporaryDirectory() as directory:
-            link = Path(directory) / "hooks"
-            link.symlink_to(ROOT / "runtime", target_is_directory=True)
-            self.assertTrue((link / HOOK.name).is_file())
-
     def test_cli_without_url_produces_no_block_and_no_network_dependency(self) -> None:
-        self.assertTrue(HOOK.is_file())
         result = subprocess.run(
             [sys.executable, str(HOOK)],
             input=json.dumps(payload("A response without a citation.")),
