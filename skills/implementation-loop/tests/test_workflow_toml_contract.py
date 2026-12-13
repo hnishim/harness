@@ -2134,6 +2134,7 @@ confirmation_decisions = set(require_list(
     review_confirmation.get("decisions"),
     "next_actor.review_confirmation.decisions",
 ))
+assert confirmation_decisions == {"APPROVE"}
 
 def hir348_contract_case(
     *,
