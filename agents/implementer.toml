@@ -17,6 +17,7 @@ developer_instructions = """
 
 次の形式で結果を返す。
 
+```text
 STATUS: IMPLEMENTED | BLOCKED
 PHASE: tests-only | implementation | spike
 CHANGES:
