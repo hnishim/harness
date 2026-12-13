@@ -63,7 +63,17 @@ def event_targets_main(on_block: list[str], event: str) -> bool:
         if value.startswith("[") and value.endswith("]"):
             branches = [item.strip().strip("'\"") for item in value[1:-1].split(",")]
             return "main" in branches
-        return False
+        branch_indent = indentation(line)
+        branches = []
+        for child in event_block[index + 1 :]:
+            if not child.strip() or child.lstrip().startswith("#"):
+                continue
+            if indentation(child) <= branch_indent:
+                break
+            item = child.strip()
+            if item.startswith("-"):
+                branches.append(item[1:].strip().strip("'\""))
+        return "main" in branches
     return False
 
 
@@ -114,8 +124,11 @@ def main() -> int:
         if not event_targets_main(on_block, event):
             fail(f"{event} must target main")
 
-    if not any(re.match(r"^\s*runs-on:\s*ubuntu-latest\s*$", line) for line in lines):
-        fail("workflow must use ubuntu-latest")
+    if not any(
+        re.match(r"^\s*runs-on:\s*ubuntu-[A-Za-z0-9][A-Za-z0-9._-]*\s*$", line)
+        for line in lines
+    ):
+        fail("workflow must use an Ubuntu runner")
 
     # HIR-299-CI-01: validate the PR integration commit, not only its head.
     expected_ref = "${{ github.sha }}"

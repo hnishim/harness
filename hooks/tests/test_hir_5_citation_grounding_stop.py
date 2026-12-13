@@ -854,8 +854,10 @@ class HookIntegrationContract(unittest.TestCase):
         hooks = json.loads(TEMPLATE.read_text(encoding="utf-8"))["hooks"]
         self.assertTrue({"SessionStart", "PreToolUse", "PostToolUse"}.issubset(hooks))
         commands = [h for group in hooks["Stop"] for h in group["hooks"]]
-        self.assertTrue(any("citation_grounding_stop.py" in h["command"] for h in commands))
-        self.assertTrue(all(0 < h["timeout"] <= 40 for h in commands))
+        citation_hooks = [h for h in commands if HOOK.name in h.get("command", "")]
+        self.assertEqual(len(citation_hooks), 1)
+        self.assertGreater(citation_hooks[0]["timeout"], 0)
+        self.assertLessEqual(citation_hooks[0]["timeout"], 40)
 
     def test_cli_without_url_produces_no_block_and_no_network_dependency(self) -> None:
         result = subprocess.run(

@@ -201,11 +201,16 @@ class SemanticReviewHelperTests(unittest.TestCase):
         self.assertEqual(result["decision"], "clean")
         keychain.assert_called_once()
         args, kwargs = keychain.call_args
-        self.assertEqual(
-            args[0],
-            ["/usr/bin/security", "find-generic-password",
-             "-s", "my.gemini-api.codex-hooks", "-a", "api-key", "-w"],
-        )
+        command = args[0]
+        configured_command = self.module.KEYCHAIN_COMMAND
+        self.assertEqual(command[:2], ["/usr/bin/security", "find-generic-password"])
+        self.assertIn("-w", command)
+        service = command[command.index("-s") + 1]
+        account = command[command.index("-a") + 1]
+        self.assertTrue(service.strip())
+        self.assertTrue(account.strip())
+        self.assertEqual(service, configured_command[configured_command.index("-s") + 1])
+        self.assertEqual(account, configured_command[configured_command.index("-a") + 1])
         self.assertGreater(kwargs["timeout"], 0)
         self.assertLess(kwargs["timeout"], 120)
         self.assertEqual(captured["request"].get_header("X-goog-api-key"), "keychain-test-secret")

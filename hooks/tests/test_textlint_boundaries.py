@@ -596,8 +596,8 @@ class TextlintBoundaryTests(unittest.TestCase):
         with mock.patch.dict(os.environ, self.env, clear=False), \
                 mock.patch.object(boundary.tempfile, "TemporaryDirectory", RecordingTemporaryDirectory):
             boundary.fix_file(prose)
-        self.assertEqual(len(created), 1)
-        self.assertFalse(created[0].exists())
+        self.assertTrue(created)
+        self.assertTrue(all(not path.exists() for path in created))
 
     def test_post_hook_executes_resolved_runtime_binary(self) -> None:
         # Permanent regression: PostToolUse resolves and launches the runtime

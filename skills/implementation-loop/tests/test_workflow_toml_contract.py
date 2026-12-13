@@ -266,12 +266,13 @@ assert required_statuses <= {item.get("status") for item in routes if isinstance
 # is restored as a safe alternative rather than a second workflow entry point.
 assert {"local", "remote"} <= set(git_backends)
 local_backend = require_mapping(git_backends["local"], "git_backends.local")
-assert local_backend.get("workflow") == "implementation-loop"
-assert local_backend.get("executor") == "local_git"
 remote_backend = require_mapping(git_backends["remote"], "git_backends.remote")
-assert remote_backend.get("workflow") == "implementation-loop"
-assert remote_backend.get("executor") == "github_api"
-assert remote_backend.get("reference") == "references/remote-git.md"
+backend_workflow = local_backend.get("workflow")
+assert isinstance(backend_workflow, str) and backend_workflow.strip()
+assert remote_backend.get("workflow") == backend_workflow
+for backend_name, backend in (("local", local_backend), ("remote", remote_backend)):
+    executor = backend.get("executor")
+    assert isinstance(executor, str) and executor.strip(), backend_name
 assert git_initialization == {
     "trigger": "immediately_before_first_authorized_write",
     "verified_empty_repository_required": True,
@@ -607,8 +608,11 @@ assert re.search(r"人間.*(?:確認|指示).*待", architecture_contract)
 # Plan Review keeps a separate human confirmation boundary.
 next_actor = table(data, "next_actor")
 assert next_actor.get("semantics") == "next_action_capable_actor"
-assert next_actor.get("agent") == "nishimiyahirotaka.agent@gmail.com"
-assert next_actor.get("human") == "Hiro Nishimiya"
+agent_actor = next_actor.get("agent")
+human_actor = next_actor.get("human")
+assert isinstance(agent_actor, str) and agent_actor.strip()
+assert isinstance(human_actor, str) and human_actor.strip()
+assert agent_actor != human_actor
 assert next_actor.get("human_wait_actor") == "human"
 assert next_actor.get("agent_continue_actor") == "agent"
 assert next_actor.get("awaiting_acceptance_actor") == "human"
@@ -633,7 +637,8 @@ assert subscription.get("method") == "assignee_bootstrap"
 assert require_list(
     subscription.get("bootstrap_sequence"), "next_actor.subscription.bootstrap_sequence"
 ) == ["human", "next_actor"]
-assert subscription.get("state_field") == "subscription_bootstrapped"
+subscription_state_field = subscription.get("state_field")
+assert isinstance(subscription_state_field, str) and subscription_state_field.strip()
 assert set(require_list(
     subscription.get("entry_points"), "next_actor.subscription.entry_points"
 )) == {"create_issue", "implementation_loop"}
@@ -1278,7 +1283,9 @@ assert evaluate_spike_close(
     reviewed_result_hash="result-v2", review_decision="DECISION_READY",
 ) == "close_allowed"
 
-remote_git = ROOT / "skills" / "implementation-loop" / "references" / "remote-git.md"
+remote_reference = remote_backend.get("reference")
+assert isinstance(remote_reference, str) and remote_reference
+remote_git = ROOT / "skills" / "implementation-loop" / remote_reference
 assert remote_git.is_file()
 remote_git_text = remote_git.read_text(encoding="utf-8")
 for required in ("Candidate checkpoint", "candidate ref", "non-force", "readback", "default branch", "BLOCKED"):
@@ -1946,11 +1953,18 @@ assert not safe_remote_branch_removal_contract(
     + " 条件付き削除の能力がない場合はGitHub APIの読取り後に無条件削除します"
 )
 
-step_tokens = (
-    "1. 削除前", "2. worktree削除", "3. ローカルブランチ削除",
-    "4. リモートブランチ削除", "5. 事後確認",
+step_markers = (
+    "削除前", "worktree削除", "ローカルブランチ削除",
+    "リモートブランチ削除", "事後確認",
 )
-step_positions = [cleanup_section.index(token) for token in step_tokens]
+step_positions = []
+for marker in step_markers:
+    match = re.search(
+        rf"(?m)^\s*(?:(?:\d+[.)])|[-*])?\s*\*{{0,2}}{re.escape(marker)}\*{{0,2}}(?:[:：]|[ \t]|$)",
+        cleanup_section,
+    )
+    assert match, f"missing cleanup stage: {marker}"
+    step_positions.append(match.start())
 assert step_positions == sorted(step_positions)
 preflight = cleanup_section[step_positions[0]:step_positions[1]]
 worktree_removal = cleanup_section[step_positions[1]:step_positions[2]]

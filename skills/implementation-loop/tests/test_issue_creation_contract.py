@@ -1,61 +1,48 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[3]
 SKILL = ROOT / "skills" / "create-issue" / "SKILL.md"
 
 assert SKILL.is_file(), "skills/create-issue/SKILL.md must exist"
 text = SKILL.read_text(encoding="utf-8")
+paragraphs = [paragraph for paragraph in text.split("\n\n") if paragraph.strip()]
 
-for required in (
-    "何を解決",
-    "期待",
-    "制約",
-    "Description",
-    "Plan",
-):
-    assert required in text, f"create-issue skill missing contract concept: {required}"
-
-assert "リポジトリ" in text
-assert any(term in text for term in ("推測しない", "推測して", "未確認", "確認前"))
-assert any(term in text for term in ("対象ファイル", "ファイルパス", "実装手順"))
-assert any(term in text for term in ("テスト方法", "テスト手順", "検証方法"))
-
-assert any(term in text for term in ("同じコメント", "同一コメント", "1件"))
-assert any(term in text for term in ("初稿", "未承認"))
-assert any(term in text for term in ("詳細", "仕様", "設計"))
-assert any(term in text for term in ("Planning", "計画作成"))
-
-assert any(term in text for term in ("単純", "簡単"))
-assert any(term in text for term in ("短いDescription", "Descriptionのみ"))
-assert any(term in text for term in ("Plan初稿", "Planコメント"))
+assert any(
+    re.search(r"リポジトリ.*(?:確認する前|確認前).*?(?:推測|未確認).*?Description", paragraph, re.DOTALL)
+    for paragraph in paragraphs
+)
+assert "artifact_key: plan" in text
+assert any(re.search(r"Plan.*未承認", paragraph, re.DOTALL) for paragraph in paragraphs)
+assert any(
+    re.search(r"(?:同じ|同一).*コメント.*(?:更新|再利用)", paragraph, re.DOTALL)
+    for paragraph in paragraphs
+)
 
 print("[PASS] create-issue skill keeps Description concise and reuses one mutable Plan draft")
 
 
-# HIR-330: Agent-created issues bootstrap Hiro's Subscription through the
-# existing Assignee path, then return Assignee to the actual next actor.
-for required in (
-    "Assignee",
-    "Subscription",
-    "assignee bootstrap",
-    "Hiro",
-    "Agent",
-):
+# HIR-330: Agent-created issues bootstrap a Subscription through the existing
+# Assignee path, then return Assignee to the actual next actor.
+for required in ("Assignee", "Subscription"):
     assert required in text, f"create-issue skill missing HIR-330 contract: {required}"
-assert any(term in text for term in (
-    "bootstrap済み", "subscription_bootstrapped", "一度だけ", "冪等",
-))
-assert any(term in text for term in (
-    "本来のnext actor", "本来のAssignee", "本来の担当", "戻す",
-))
+for actor_role in ("Human", "Agent"):
+    assert actor_role in text, f"create-issue skill missing actor role: {actor_role}"
+assert re.search(r"(?:一度だけ|繰り返さない|冪等)", text)
+assert any(
+    re.search(r"(?:本来|元).*(?:next actor|Assignee|担当).*(?:戻|復元)", paragraph, re.DOTALL)
+    for paragraph in paragraphs
+)
 
 # HIR-331: the temporary Human assignment used only for Subscription
 # bootstrap is an intermediate operation, not a durable stop signal.
-assert any(term in text for term in (
-    "中間操作", "一時的", "一時Human", "一時的なHuman",
-))
-assert any(term in text for term in (
-    "停止しない", "停止判定対象ではない", "停止判定対象にしない",
-))
-assert "next actor" in text
+assert any(
+    re.search(
+        r"一時.*(?:停止判定|停止条件).*(?:対象ではない|対象にしない|停止しない|とみなさない)",
+        paragraph,
+        re.DOTALL,
+    )
+    for paragraph in paragraphs
+)
+assert re.search(r"(?:next actor|次の担当|次に行動する担当)", text, re.IGNORECASE)

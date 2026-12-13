@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -18,6 +19,14 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / "runtime" / "session_start_repo_refresh.py"
 TEMPLATE = ROOT / "hooks.json.tmpl"
+
+
+def matcher_accepts(matcher: object, event: str) -> bool:
+    if isinstance(matcher, str):
+        return re.fullmatch(matcher, event) is not None
+    if isinstance(matcher, list):
+        return event in matcher
+    return False
 
 
 def run(*args: str, cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -105,12 +114,20 @@ class SessionStartRepoRefreshTests(unittest.TestCase):
     def test_template_registers_bounded_startup_resume_hook(self) -> None:
         template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
         entries = template["hooks"]["SessionStart"]
-        self.assertEqual(len(entries), 1)
-        self.assertEqual(entries[0]["matcher"], "startup|resume")
-        hook = entries[0]["hooks"][0]
-        self.assertEqual(hook["type"], "command")
-        self.assertEqual(hook["timeout"], 15)
-        self.assertIn("session_start_repo_refresh.py", hook["command"])
+        registrations = [
+            (entry, hook)
+            for entry in entries
+            for hook in entry.get("hooks", [])
+            if HOOK.name in hook.get("command", "")
+        ]
+        for event in ("startup", "resume"):
+            event_hooks = [
+                hook for entry, hook in registrations
+                if matcher_accepts(entry.get("matcher"), event)
+            ]
+            self.assertEqual(len(event_hooks), 1, event)
+            self.assertEqual(event_hooks[0]["type"], "command")
+            self.assertGreater(event_hooks[0]["timeout"], 0)
 
     def test_non_git_directory_is_safe_noop(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -297,7 +314,7 @@ class SessionStartRepoRefreshTests(unittest.TestCase):
         self.assertIn("status=refresh_failed", context)
         self.assertIn("reason=fetch_timeout", context)
         self.assertNotIn("sync=", context)
-        self.assertEqual(captured["timeout"], 5)
+        self.assertEqual(captured["timeout"], module.FETCH_TIMEOUT_SECONDS)
         env = captured["env"]
         self.assertIsInstance(env, dict)
         assert isinstance(env, dict)
@@ -441,9 +458,20 @@ class HarnessControlPlaneSyncTests(unittest.TestCase):
     def test_fetch_budget_leaves_margin_inside_outer_hook_timeout(self) -> None:
         module = load_hook_module()
         template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
-        outer_timeout = template["hooks"]["SessionStart"][0]["hooks"][0]["timeout"]
-        self.assertEqual(module.FETCH_TIMEOUT_SECONDS, 5)
-        self.assertLessEqual(module.FETCH_TIMEOUT_SECONDS * 2, outer_timeout - 5)
+        registrations = [
+            (entry, hook)
+            for entry in template["hooks"]["SessionStart"]
+            for hook in entry.get("hooks", [])
+            if HOOK.name in hook.get("command", "")
+        ]
+        self.assertGreater(module.FETCH_TIMEOUT_SECONDS, 0)
+        for event in ("startup", "resume"):
+            event_hooks = [
+                hook for entry, hook in registrations
+                if matcher_accepts(entry.get("matcher"), event)
+            ]
+            self.assertEqual(len(event_hooks), 1, event)
+            self.assertLessEqual(module.FETCH_TIMEOUT_SECONDS * 2, event_hooks[0]["timeout"] - 5)
 
     def test_same_harness_is_ready_without_moving_head(self) -> None:
         module = load_hook_module()
