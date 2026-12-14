@@ -9,7 +9,10 @@
 
 ## 実装ワークフローの振り分け
 
-- Linear Issueを起点とする実装・修正・調査は、local/remoteを問わず `implementation-loop` を唯一の実行入口として使う
+Linear Issueを起点とする実装・修正・調査では、ユーザーが `$implementation` を指定した場合と、Linearの最新の作業記録で同方式の継続を確認できる場合は `$implementation` を使う。方式の変更はユーザーの最新の指定を優先する。それ以外はローカル環境・リモート環境ともに `implementation-loop` を既定とする。
+
+以下は `implementation-loop` にのみ適用する。
+
 - 実行開始時に最新のLinear Issue、Harness、対象リポジトリを取得する。`workflow.toml` に従い、Statusに対応するaction、必要能力、modeの制約を確認する
 - Local worktreeが利用できる場合はlocal Git backendを使う
 - Local worktreeを使えず、remote-only環境でGitHubの読取り・書込みができる場合は、現在有効なSkillに定義されたremote Git backendを使い、同じIssue専用作業ブランチで作業を続ける
@@ -38,7 +41,7 @@
 - ローカルリポジトリの状態・差分の確認や、branch、stage、commit、fetch、pull、pushにはGit CLIを使用する
 - ローカル環境でstage/commit/pushをまとめて実行する場合は `git-add-commit-push` を使用する
 - GitHub上のIssue、Pull Request、CI、リポジトリ情報には利用可能ならGitHubプラグインを使用する
-- ローカルのworktreeを利用できない実行では、`implementation-loop` のremote Git backendに従いGitHub API／コネクタで候補ブランチを操作し、検証済み変更をリポジトリの規則・必須チェックに従って統合する
+- ローカルのworktreeを利用できない実行では、`implementation-loop` の場合はそのremote Git backendに従い、GitHub API／コネクタで候補ブランチを操作し、検証済み変更をリポジトリの規則・必須チェックに従って統合する
 - `gh` CLIはGitHubプラグインで実行できない操作に必要な場合だけ使う
 - Sandbox内で `gh` の認証エラーが発生したことだけを根拠に、GitHubの認証が無効だと判断しない
 - GitHubプラグインまたは通常のGit／`gh` で実行できる操作は、ツールエラーが発生したという理由だけでBrowser Useへ切り替えない

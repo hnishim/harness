@@ -6,7 +6,10 @@ SOURCE="$SCRIPT_DIR/../openai-instructions.md"
 
 for required in \
     'implementation-loop' \
-    '唯一の実行入口' \
+    '`implementation-loop` を既定とする' \
+    'ユーザーが `$implementation` を指定' \
+    'Linearの最新の作業記録で同方式の継続' \
+    '以下は `implementation-loop` にのみ適用' \
     'workflow.toml' \
     'worktree' \
     'Closeでは受入・明示指示・公開先の実状態を照合' \
@@ -112,4 +115,4 @@ for email_required in \
     }
 done
 
-printf '%s\n' '[PASS] openai-instructions single canonical implementation-loop routing contract'
+printf '%s\n' '[PASS] openai-instructions implementation routing contract'
