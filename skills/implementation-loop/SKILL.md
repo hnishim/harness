@@ -29,6 +29,8 @@ Linear Issueであることが不明な場合、Implementation Loopを起動せ�
 
 実行主体名はワークフロー状態へ保存しません。
 
+担当が変わっても、版の照合・失効規則に従い、検証目的・対象・実行条件を満たす既存の成功結果を再利用します。並行変更の統合や環境差で証跡が不足する範囲は再検証し、必須チェックと承認条件を維持します。
+
 Planningと独立レビューの経路は、実際の実行クライアントを `workflow.toml[execution_client]` で確認し、`workflow.toml[planning.selection]` と `workflow.toml[independent_reviewer.selection]` から選びます。起票端末、OS、ホストの場所、Git backend、単一の連携機能の有無からCodex／ChatGPTを推定しません。クライアントまたは必要能力が判定できない場合は、既定値へ寄せず `stay` で停止します。
 
 ## 実行時に適用するルール
