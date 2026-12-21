@@ -16,6 +16,17 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "^mcp__(codex_apps__linear_|linear__)(save|update|create)_issue$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 '__HOOKS_RUNTIME__/linear_completion.py'",
+            "timeout": 30,
+            "statusMessage": "Linearの完了条件を確認しています"
+          }
+        ]
+      },
+      {
         "matcher": ".*",
         "hooks": [
           {
