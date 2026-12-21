@@ -52,6 +52,14 @@ def accepted(home, issue, record):
             if event.get("type") != "event_msg":
                 continue
             msg = event["payload"]
+            if msg.get("type") == "item_completed":
+                item = msg["item"]
+                roles = {"UserMessage": "user_message", "AgentMessage": "agent_message"}
+                if item["type"] not in roles:
+                    continue
+                require(msg["thread_id"] == thread, "受入元のスレッドが一致しません")
+                msg = dict(type=roles[item["type"]], phase=item.get("phase"),
+                           message="".join(part.get("text", "") for part in item["content"]))
             if msg.get("type") == "agent_message" and msg.get("phase") != "commentary":
                 report = msg["message"]
             if msg.get("type") == "user_message":

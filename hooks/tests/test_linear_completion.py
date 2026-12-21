@@ -35,8 +35,12 @@ class Completion(unittest.TestCase):
     def approve(self, publication, answer="承認します", workflow="implementation"):
         self.record.write_text(json.dumps(dict(workflow=workflow, thread=THREAD, publication=publication, reason="調査のみ"), ensure_ascii=False))
         marker = subprocess.check_output(self.command + ["--marker", self.record], env=self.env, text=True).strip()
-        self.log.write_text("".join(json.dumps(dict(type="event_msg", payload=dict(type=t, message=m))) + "\n"
-                                    for t, m in [("agent_message", marker), ("user_message", answer)]))
+        events = []
+        for role, text in [("AgentMessage", marker), ("UserMessage", answer)]:
+            item = dict(type=role, content=[dict(type="text", text=text)])
+            payload = dict(type="item_completed", thread_id=THREAD, item=item)
+            events.append(json.dumps(dict(type="event_msg", payload=payload)))
+        self.log.write_text("\n".join(events) + "\n")
 
     def request(self, state="Done", reason=None, tool=TOOL):
         data = dict(tool_name=tool, tool_input=dict(id="TEST-1", state=state))
