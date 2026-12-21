@@ -70,6 +70,54 @@ class Completion(unittest.TestCase):
             log.write(json.dumps(dict(type="event_msg", payload=dict(type="user_message", message="クローズしてください"))) + "\n")
         self.request()
 
+    def test_prepare_resume_restore_and_revoke(self):
+        def run(*args, success=True):
+            result = subprocess.run(self.command + list(args), capture_output=True,
+                                    text=True, env=self.env)
+            self.assertEqual(result.returncode == 0, success, result.stderr)
+            return result.stdout
+
+        def prepare(reason, thread=THREAD):
+            return run("--prepare", "TEST-1", "--workflow", "implementation",
+                       "--thread", thread, "--reason", reason).splitlines()[0]
+
+        def append(role, message):
+            with self.log.open("a") as log:
+                print(json.dumps(dict(type="event_msg", payload=dict(type=role, message=message))), file=log)
+
+        marker = prepare("調査のみ")
+        append("agent_message", marker)
+        append("user_message", "承認します。公開不要")
+        append("user_message", "進捗は？")
+        append("agent_message", "検査中です")
+        append("user_message", "なぜ再承認が必要なの？")
+        append("user_message", "続けてください")
+        self.assertEqual(prepare("調査のみ", THREAD.replace("1", "2")), marker)
+        self.request()
+        self.record.write_text("{")
+        self.request(reason="--restore")
+        run("--restore", "TEST-1")
+        self.record.unlink()
+        self.request(reason="--restore")
+        run("--restore", "TEST-1")
+        run("--check", "TEST-1")
+        self.request()
+        append("user_message", "承認を撤回します")
+        self.request(reason="現在の対象")
+        append("user_message", "進捗は？")
+        self.request(reason="現在の対象")
+        append("agent_message", marker)
+        append("user_message", "公開不要。承認")
+        self.request()
+        run("--revoke", "TEST-1")
+        self.request(reason="撤回")
+        run("--restore", "TEST-1", success=False)
+        second = prepare("調査のみ")
+        self.assertNotEqual(marker, second)
+        self.request(reason="現在の対象")
+        prepare("別の範囲")
+        self.assertNotEqual(second, prepare("調査のみ"))
+
     def test_isolation_publication_and_activation(self):
         def git(*args):
             return subprocess.check_output(["git", *args], cwd=self.home, env=self.env, text=True).strip()
@@ -91,6 +139,13 @@ class Completion(unittest.TestCase):
         git("commit", "-qam", "candidate")
         plan = dict(repo=str(self.home), origin=str(self.home / "origin.git"), branch="main",
                     base=base, candidate=git("rev-parse", "HEAD"), deploy=[str(live)])
+        report = subprocess.check_output(
+            self.command + ["--prepare", "TEST-1", "--thread", THREAD, "--workflow", "implementation",
+                            "--git", self.home, "main", "main", "HEAD", live], env=self.env, text=True)
+        self.assertEqual(json.loads(self.record.read_text())["publication"], [plan])
+        self.assertIn(plan["candidate"], report)
+        self.assertIn(str(live), report)
+        self.record.with_suffix(".latest").unlink()
         for reply in ("受け入れません", "受入れでよい？", "受け入れ、クローズしないで"):
             self.approve([plan], reply)
             self.request(reason="明示")

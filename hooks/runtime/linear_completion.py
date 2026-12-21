@@ -1,6 +1,7 @@
 """Verify the accepted delivery before a Linear Done write. See hooks/README.md."""
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -9,6 +10,8 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
+import uuid
 
 TOOLS = re.compile(r"mcp__(codex_apps__linear__?|linear__)(save|update|create)_issue")
 # Linear accepts both the status name and the team's completed status ID.
@@ -36,6 +39,20 @@ def marker_for(issue, record):
     return f"{issue} 受入対象 {scope} [{digest[:24]}]"
 
 
+def informational(message):
+    # Retain only unambiguous follow-ups. Never treat a question as approval.
+    if re.fullmatch(r"(?:続けて|続行|再開|進めて|進捗を教えて)(?:ください)?[。！!]*", message):
+        return True
+    if re.fullmatch(r"(?:なぜ|どうして)?(?:再承認|もう一度承認|再度の承認)(?:が|は)必要(?:なの|ですか)?[？?]+", message):
+        return True
+    return bool(re.fullmatch(
+        r"(?:進捗|状況|結果|残件|原因|理由|今どこまで|どうなって(?:いる|います)?|"
+        r"(?:なぜ|どうして|何が|どこで)[^。！？?]*)(?:は|ですか|はどうですか|どうですか)?[？?]+",
+        message) and not re.search(
+            r"撤回|取消|取り消|保留|中止|中断|止め|待|変更|修正|却下|やめ|ないで|差し戻|承認|受入|受け入|クローズ|完了|Done|Close",
+            message, re.I))
+
+
 def accepted(home, issue, record):
     # The finalizer can run in a different session from the accepting user.
     thread = record["thread"]
@@ -44,6 +61,7 @@ def accepted(home, issue, record):
     require(len(logs) == 1, "受入元の会話記録を確認してください")
     marker = marker_for(issue, record)
     report = reply = previous = ""
+    bound = False
     close = r"(?:クローズ|Close|完了)(?:してください|までお願いします)?"
     closed = False
     with logs[0].open() as log:
@@ -62,12 +80,23 @@ def accepted(home, issue, record):
                            message="".join(part.get("text", "") for part in item["content"]))
             if msg.get("type") == "agent_message" and msg.get("phase") != "commentary":
                 report = msg["message"]
+                # A new report for this issue supersedes the previous decision.
+                if any(line.startswith(issue + " 受入対象 ") and line != marker
+                       for line in report.splitlines()):
+                    bound = closed = False
+                    previous = reply = ""
             if msg.get("type") == "user_message":
                 message = msg["message"].strip()
-                if reply and not closed and re.fullmatch(close + r"[。！!]*", message, re.I):
+                if bound and re.fullmatch(close + r"[。！!]*", message, re.I):
                     closed = True
-                else:
+                elif bound and informational(message):
+                    pass
+                elif marker in report.splitlines():
                     previous, reply, closed = report, message, False
+                    bound = True
+                else:
+                    previous = reply = ""
+                    bound = closed = False
                 report = ""
     require(reply and marker in previous.splitlines(), "現在の対象を示した受入報告と直後の回答を確認してください")
     approval = r"(?:受入承認|承認します|承認|受け?入れ?(?:ます|で(?:よい|良い|いい)(?:です)?|OK)?)"
@@ -154,12 +183,28 @@ def check(event):
         args = json.loads(args)
     if not any(str(args.get(k)).strip().lower() in DONE for k in ("state", "stateId", "status", "statusId")):
         return
-    issue = str(args.get("id", "")).upper()
+    verify(str(args.get("id", "")).upper())
+
+
+def record_path(issue):
     require(re.fullmatch(r"[A-Z][A-Z0-9_]*-[1-9][0-9]*", issue), "既存のIssue識別子（例 HIR-123）をidに指定してください")
     home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    path = home / "linear-completion" / (issue + ".json")
-    require(path.is_file(), f"{path} に受入対象と反映範囲を記録してください")
-    record = json.loads(path.read_text())
+    return home / "linear-completion" / (issue + ".json")
+
+
+def verify(issue):
+    path = record_path(issue)
+    home = path.parent.parent
+    require(path.is_file(), f"{path} に受入対象と反映範囲を記録してください。--prepare で元の版・範囲・受入元スレッドから復元できます。控えがあれば --restore を使ってください")
+    snapshot = path.with_suffix(".latest")
+    try:
+        record = json.loads(path.read_text())
+    except json.JSONDecodeError:
+        raise Missing("受入記録を読み取れません。控えの対象を確認して --restore で復元してください")
+    if snapshot.exists():
+        require(record == json.loads(snapshot.read_text()),
+                "現在の対象と保存した控えが異なります。対象を照合し --restore または --prepare を使ってください")
+    require(not record.get("revoked"), "承認が撤回されています。再開時は --prepare で新たな受入対象を提示してください")
     accepted(home, issue, record)
     if record["publication"] == "対象なし":
         require(record["reason"].strip(), "公開不要の根拠が必要です")
@@ -168,6 +213,102 @@ def check(event):
     require(isinstance(plans, list) and plans, "公開対象を指定してください")
     for plan in plans:
         delivery(plan)
+
+
+def prepare(args):
+    issue = args.prepare.upper()
+    path = record_path(issue)
+    plans = []
+    for spec in args.git or []:
+        require(len(spec) >= 5, "--git にはリポジトリ、ブランチ、基準版、候補、反映先が必要です")
+        directory, branch, base, candidate, *deploy = spec
+        repo = Path(directory).resolve(strict=True)
+
+        def git(*cmd):
+            return subprocess.check_output(["git", "-C", str(repo), *cmd], text=True).strip()
+
+        origin = git("remote", "get-url", "origin")
+        require(not re.search(r"://[^/]*@|[?#]", origin), "認証情報を含まないoriginを指定してください")
+        git("check-ref-format", "refs/heads/" + branch)
+        base, candidate = [git("rev-parse", "--verify", "--end-of-options", rev + "^{commit}")
+                           for rev in (base, candidate)]
+        git("merge-base", "--is-ancestor", base, candidate)
+        require(git("diff", "--name-only", base, candidate), "受入差分が空です")
+        if deploy == ["不要"]:
+            deploy = "不要"
+        else:
+            require("不要" not in deploy, "反映先と不要は併記できません")
+            deploy = [str(Path(d).absolute()) for d in deploy]
+        plans.append(dict(repo=str(repo), origin=origin, branch=branch, base=base,
+                          candidate=candidate, deploy=deploy))
+    record = dict(workflow=args.workflow, publication=plans or "対象なし")
+    if not plans:
+        require(args.reason.strip(), "公開不要の根拠が必要です")
+        record["reason"] = args.reason.strip()
+    snapshot = path.with_suffix(".latest")
+    source = snapshot if snapshot.exists() else path
+    thread = args.thread
+    if source.exists():
+        old = json.loads(source.read_text())
+        if record == {k: v for k, v in old.items() if k not in ("thread", "revision")}:
+            record = old
+            thread = old["thread"]
+        else:
+            # Returning to an earlier target must not revive its old approval.
+            record["revision"] = uuid.uuid4().hex
+    require(thread and re.fullmatch(r"[0-9a-f-]{36}", thread), "受入元の --thread が必要です")
+    record["thread"] = thread
+    save(snapshot, record)
+    saved = save(path, record)
+    print(marker_for(issue, saved))
+    if not plans:
+        print("公開不要の根拠　" + saved["reason"])
+    else:
+        for plan in saved["publication"]:
+            print(plan["origin"], plan["branch"], plan["base"], "→", plan["candidate"])
+            print("反映先　" + ("不要" if plan["deploy"] == "不要" else "、".join(plan["deploy"])))
+
+
+def save(path, record):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+        json.dump(record, tmp, ensure_ascii=False, indent=2)
+    os.replace(tmp.name, path)
+    saved = json.loads(path.read_text())
+    require(saved == record, "保存した受入対象が一致しません")
+    return saved
+
+
+def cli():
+    parser = argparse.ArgumentParser()
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--check")
+    action.add_argument("--restore")
+    action.add_argument("--revoke")
+    action.add_argument("--prepare")
+    parser.add_argument("--workflow", choices=["implementation", "implementation-loop"], required="--prepare" in sys.argv)
+    parser.add_argument("--thread", default=os.environ.get("CODEX_THREAD_ID"))
+    scope = parser.add_mutually_exclusive_group(required="--prepare" in sys.argv)
+    scope.add_argument("--git", nargs="+", action="append")
+    scope.add_argument("--reason")
+    args = parser.parse_args()
+    if args.prepare:
+        prepare(args)
+    elif args.revoke or args.restore:
+        issue = (args.revoke or args.restore).upper()
+        path = record_path(issue)
+        snapshot = path.with_suffix(".latest")
+        if args.revoke:
+            save(snapshot, {"revoked": True})
+            save(path, {"revoked": True})
+            print(issue, "の承認を無効にしました")
+        else:
+            save(path, json.loads(snapshot.read_text()))
+            verify(issue)
+            print(issue, "の控えを復元し、完了条件を確認しました")
+    else:
+        verify(args.check.upper())
+        print("受入・公開・反映の検査に合格しました。Linearへの書込みは行っていません。")
 
 
 def deadline(*_):
@@ -179,6 +320,12 @@ if __name__ == "__main__":
         source = Path(sys.argv[2])
         print(marker_for(source.stem, json.loads(source.read_text())))
         sys.exit()
+    if len(sys.argv) > 1:
+        try:
+            cli()
+        except (Missing, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            sys.exit(str(error))
+        sys.exit()
     signal.signal(signal.SIGALRM, deadline)
     signal.alarm(24)
     try:
@@ -187,5 +334,5 @@ if __name__ == "__main__":
         reason = str(error) if isinstance(error, Missing) else f"証跡を検査できません（{type(error).__name__}）。入力・履歴・通信を確認してください"
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny",
-            "permissionDecisionReason": "Doneを保留します。" + reason,
+            "permissionDecisionReason": "Doneを保留します。" + reason + " 不足を補い、--check で再検査後に同じsave_issueを再実行してください。",
         }}, ensure_ascii=False))
