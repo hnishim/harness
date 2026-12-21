@@ -16,6 +16,9 @@ import uuid
 TOOLS = re.compile(r"mcp__(codex_apps__linear__?|linear__)(save|update|create)_issue")
 # Linear accepts both the status name and the team's completed status ID.
 DONE = {"done", "completed", "1b2b8d4e-d2b4-4a0a-bd59-dfb62991ff23"}
+ISSUE_ID = r"[A-Z][A-Z0-9_]*-[1-9][0-9]*"
+REPORT_MARKER = re.compile(rf"^{ISSUE_ID} 受入対象 ")
+QUESTION_REPLY = re.compile(r"<send_user_message_question_reply>\s*(.*?)\s*</send_user_message_question_reply>", re.S)
 
 
 class Missing(Exception):
@@ -53,6 +56,25 @@ def informational(message):
             message, re.I))
 
 
+def question_answer(message, prompt):
+    match = QUESTION_REPLY.fullmatch(message)
+    if not match or not prompt:
+        return ""
+    try:
+        replies = json.loads(match[1])
+        if not isinstance(replies, list) or len(replies) != 1 or not isinstance(replies[0], dict):
+            return ""
+        reply = replies[0]
+        item_id = json.loads(reply["questionItemId"])
+        expected_id, question = prompt
+        if item_id != expected_id or reply["question"] != question["title"]:
+            return ""
+        answer = reply["answer"]
+        return answer if isinstance(answer, str) and answer in question["options"] else ""
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
 def accepted(home, issue, record):
     # The finalizer can run in a different session from the accepting user.
     thread = record["thread"]
@@ -62,6 +84,7 @@ def accepted(home, issue, record):
     marker = marker_for(issue, record)
     report = reply = previous = ""
     bound = False
+    prompt = None
     close = r"(?:クローズ|Close|完了)(?:してください|までお願いします)?"
     closed = False
     with logs[0].open() as log:
@@ -76,6 +99,11 @@ def accepted(home, issue, record):
                 if item["type"] not in roles:
                     continue
                 require(msg["thread_id"] == thread, "受入元のスレッドが一致しません")
+                if item["type"] == "AgentMessage" and item.get("delivery") == "async":
+                    questions = item.get("questions", [])
+                    prompt = None
+                    if len(questions) == 1 and marker in questions[0]["title"].splitlines():
+                        prompt = (["request_user_input_async", item["id"], 0], questions[0])
                 msg = dict(type=roles[item["type"]], phase=item.get("phase"),
                            message="".join(part.get("text", "") for part in item["content"]))
             if msg.get("type") == "agent_message" and msg.get("phase") != "commentary":
@@ -85,13 +113,25 @@ def accepted(home, issue, record):
                        for line in report.splitlines()):
                     bound = closed = False
                     previous = reply = ""
+                if event["payload"].get("item", {}).get("delivery") == "async":
+                    report = ""
+                else:
+                    prompt = None
             if msg.get("type") == "user_message":
                 message = msg["message"].strip()
+                if QUESTION_REPLY.fullmatch(message):
+                    message = question_answer(message, prompt)
+                    if message:
+                        report = prompt[1]["title"]
+                    else:
+                        report = ""
+                prompt = None
+                markers = {line for line in report.splitlines() if REPORT_MARKER.match(line)}
                 if bound and re.fullmatch(close + r"[。！!]*", message, re.I):
                     closed = True
                 elif bound and informational(message):
                     pass
-                elif marker in report.splitlines():
+                elif markers == {marker}:
                     previous, reply, closed = report, message, False
                     bound = True
                 else:
@@ -187,7 +227,7 @@ def check(event):
 
 
 def record_path(issue):
-    require(re.fullmatch(r"[A-Z][A-Z0-9_]*-[1-9][0-9]*", issue), "既存のIssue識別子（例 HIR-123）をidに指定してください")
+    require(re.fullmatch(ISSUE_ID, issue), "既存のIssue識別子（例 HIR-123）をidに指定してください")
     home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
     return home / "linear-completion" / (issue + ".json")
 

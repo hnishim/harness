@@ -32,11 +32,12 @@ class Completion(unittest.TestCase):
         self.log = self.home / "sessions/2026/01/02" / f"rollout-test-{THREAD}.jsonl"
         self.log.parent.mkdir(parents=True)
 
-    def approve(self, publication, answer="承認します", workflow="implementation"):
+    def approve(self, publication, answer="承認します", workflow="implementation", other_report=""):
         self.record.write_text(json.dumps(dict(workflow=workflow, thread=THREAD, publication=publication, reason="調査のみ"), ensure_ascii=False))
         marker = subprocess.check_output(self.command + ["--marker", self.record], env=self.env, text=True).strip()
         events = []
-        for role, text in [("AgentMessage", marker), ("UserMessage", answer)]:
+        report = "\n".join(line for line in (marker, other_report) if line)
+        for role, text in [("AgentMessage", report), ("UserMessage", answer)]:
             item = dict(type=role, content=[dict(type="text", text=text)])
             payload = dict(type="item_completed", thread_id=THREAD, item=item)
             events.append(json.dumps(dict(type="event_msg", payload=payload)))
@@ -69,6 +70,40 @@ class Completion(unittest.TestCase):
         with self.log.open("a") as log:
             log.write(json.dumps(dict(type="event_msg", payload=dict(type="user_message", message="クローズしてください"))) + "\n")
         self.request()
+
+    def test_text_approval_requires_a_single_delivery(self):
+        approval = "受入承認、公開不要、クローズしてください。"
+        self.approve("対象なし", approval, other_report="TEST-2 受入対象 公開対象なし [fixture]")
+        self.request(reason="現在の対象")
+
+    def test_question_reply_is_bound_to_the_prompt_and_delivery(self):
+        self.approve("対象なし")
+        marker = subprocess.check_output(self.command + ["--marker", self.record],
+                                         env=self.env, text=True).strip()
+        answer = "受入承認、公開不要、クローズしてください。"
+
+        def run(call_id="call_correct", title=marker, choice=answer, delivery="async",
+                prompt_options=(answer, "保留"), reason=None):
+            question = dict(title=title, options=list(prompt_options))
+            reply = dict(questionItemId=json.dumps(["request_user_input_async", call_id, 0]),
+                         question=title, answer=choice)
+            sent = "<send_user_message_question_reply>\n" + json.dumps([reply]) + "\n</send_user_message_question_reply>"
+            items = [
+                dict(type="AgentMessage", id="call_correct", delivery=delivery,
+                     questions=[question], content=[dict(text=title)]),
+                dict(type="UserMessage", content=[dict(text=sent)]),
+            ]
+            events = [dict(type="event_msg", payload=dict(type="item_completed",
+                           thread_id=THREAD, item=item)) for item in items]
+            self.log.write_text("\n".join(map(json.dumps, events)) + "\n")
+            self.request(reason=reason)
+
+        run()
+        run(call_id="call_other", reason="現在の対象")
+        run(title="旧版 " + marker, reason="現在の対象")
+        run(delivery="normal", reason="現在の対象")
+        run(prompt_options=("保留",), reason="現在の対象")
+        run(choice="保留", reason="公開不要")
 
     def test_prepare_resume_restore_and_revoke(self):
         def run(*args, success=True):
