@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 HOOKS = Path(__file__).resolve().parents[1]
-TOOL = "mcp__codex_apps__linear_save_issue"
+TOOL = "mcp__codex_apps__linear__save_issue"
 THREAD = "00000000-0000-0000-0000-000000000001"
 
 
@@ -57,12 +57,14 @@ class Completion(unittest.TestCase):
         self.request(tool="mcp__codex_apps__linear_save_comment")
         self.request("1b2b8d4e-d2b4-4a0a-bd59-dfb62991ff23", "記録")
         self.approve("対象なし", "承認しません")
-        self.request(reason="明示")
+        self.request(reason="公開不要")
         self.approve("対象なし")
+        self.request(reason="公開不要")
+        self.approve("対象なし", "公開不要。受け入れます")
         self.request()
         self.record.write_text(self.record.read_text().replace("調査", "文書"))
         self.request(reason="現在の対象")
-        self.approve("対象なし", workflow="implementation-loop")
+        self.approve("対象なし", "受入れでよい。公開は不要です", workflow="implementation-loop")
         self.request(reason="Close")
         with self.log.open("a") as log:
             log.write(json.dumps(dict(type="event_msg", payload=dict(type="user_message", message="クローズしてください"))) + "\n")
@@ -89,8 +91,12 @@ class Completion(unittest.TestCase):
         git("commit", "-qam", "candidate")
         plan = dict(repo=str(self.home), origin=str(self.home / "origin.git"), branch="main",
                     base=base, candidate=git("rev-parse", "HEAD"), deploy=[str(live)])
-        self.approve([plan])
+        for reply in ("受け入れません", "受入れでよい？", "受け入れ、クローズしないで"):
+            self.approve([plan], reply)
+            self.request(reason="明示")
+        self.approve([plan], "受け入れます")
         self.request(reason="統合")
+        self.request(tool="mcp__codex_apps__linear_save_issue", reason="統合")
         git("checkout", "-q", "main")
         git("merge", "--squash", "isolated")
         git("commit", "-qm", "squashed")
@@ -99,9 +105,17 @@ class Completion(unittest.TestCase):
         self.request(reason="実利用先")
         (live / "app").write_text("accepted")
         self.request()
+        self.approve([plan], "受入れでよい")
+        self.request()
+        self.approve([plan], "受け入れ、クローズ", workflow="implementation-loop")
+        self.request()
         (live / "app").write_text("changed")
         self.request(reason="実利用先")
         self.approve([dict(plan, deploy="不要")])
+        self.request(reason="反映不要")
+        self.approve([dict(plan, deploy="不要")], "公開不要。承認")
+        self.request(reason="反映不要")
+        self.approve([dict(plan, deploy="不要")], "受入れでよい。反映不要")
         self.request()
         source.write_text("old")
         git("commit", "-qam", "revert")

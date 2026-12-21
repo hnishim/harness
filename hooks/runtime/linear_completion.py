@@ -10,7 +10,7 @@ import signal
 import subprocess
 import sys
 
-TOOLS = re.compile(r"mcp__(codex_apps__linear_|linear__)(save|update|create)_issue")
+TOOLS = re.compile(r"mcp__(codex_apps__linear__?|linear__)(save|update|create)_issue")
 # Linear accepts both the status name and the team's completed status ID.
 DONE = {"done", "completed", "1b2b8d4e-d2b4-4a0a-bd59-dfb62991ff23"}
 
@@ -70,12 +70,25 @@ def accepted(home, issue, record):
                     previous, reply, closed = report, message, False
                 report = ""
     require(reply and marker in previous.splitlines(), "現在の対象を示した受入報告と直後の回答を確認してください")
-    approval = r"(?:受入承認|承認します|受け入れます|受入OK|承認)"
-    match = re.fullmatch(approval + r"(?:[。、\s]*(" + close + r"))?[。！!]*", reply, re.I)
+    approval = r"(?:受入承認|承認します|承認|受け?入れ?(?:ます|で(?:よい|良い|いい)(?:です)?|OK)?)"
+    publication = record["publication"]
+    # An agent-authored reason and a generic approval cannot waive delivery.
+    waiver = ""
+    if publication == "対象なし":
+        waiver = "公開"
+    elif any(plan["deploy"] == "不要" for plan in publication):
+        waiver = "反映"
+    separator = r"[。、！!\s]+"
+    if waiver:
+        exemption = waiver + r"(?:は)?不要(?:です)?"
+        approval = rf"(?:{exemption}{separator}{approval}|{approval}{separator}{exemption})"
+    match = re.fullmatch(approval + r"(?:[。、\s]*(?P<close>" + close + r"))?[。！!]*", reply, re.I)
+    if waiver:
+        require(match, f"利用者の回答で受入と「{waiver}不要」の両方を確認してください")
     require(match, "受入の明示を確認してください。条件付き・撤回・解釈不能な回答は自動判定できません")
     require(record["workflow"] in ("implementation", "implementation-loop"), "適用した手順を確認してください")
     if record["workflow"] == "implementation-loop":
-        require(closed or match[1], "受入後の明示的なClose指示を確認してください")
+        require(closed or match["close"], "受入後の明示的なClose指示を確認してください")
 
 
 def delivery(plan):
