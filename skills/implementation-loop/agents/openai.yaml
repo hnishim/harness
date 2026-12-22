@@ -1,7 +1,0 @@
-interface:
-  display_name: "Implementation Loop"
-  short_description: "LinearのStatusに従い、計画作成からCloseまで進めるSkill"
-  default_prompt: "指定されたLinearの課題IDで `$implementation-loop` を使用してください。"
-
-policy:
-  allow_implicit_invocation: false

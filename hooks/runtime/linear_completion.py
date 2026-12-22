@@ -193,7 +193,7 @@ def cli():
     action.add_argument("--restore")
     action.add_argument("--revoke")
     action.add_argument("--prepare")
-    parser.add_argument("--workflow", choices=["implementation", "implementation-loop"], required="--prepare" in sys.argv)
+    parser.add_argument("--workflow", choices=["implementation"], required="--prepare" in sys.argv)
     parser.add_argument("--thread", help=argparse.SUPPRESS)  # Legacy calls only.
     scope = parser.add_mutually_exclusive_group(required="--prepare" in sys.argv)
     scope.add_argument("--git", nargs="+", action="append")

@@ -1,6 +1,6 @@
 ---
 name: implementation
-description: ユーザーが $implementation を指定した場合、または同方式で進行中のLinear Issueを再開する場合に使用する。
+description: Linear Issueを起点とする実装・修正・調査とその再開、またはユーザーが $implementation を指定した場合に使用する。
 metadata:
   notion_sync: "false"
 ---

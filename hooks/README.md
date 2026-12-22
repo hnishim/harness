@@ -2,7 +2,7 @@
 
 本人の判断は、担当者が会話やLinearの記録からIssue・対象版・範囲に照らして確認します。受入、公開・反映、クローズを区別し、最新の制限や撤回を優先します。スレッドの移動、決まった回答文、識別行は不要です。担当交代時も同じ判断を引き継ぎます。
 
-完了条件は [implementation](../skills/implementation/SKILL.md) または [implementation-loop](../skills/implementation-loop/references/close.md) とIssueに従います。必要な検証、公開・反映、稼働確認を済ませてからDoneにします。フックの通過はこれらの証明になりません。
+完了条件は [implementation](../skills/implementation/SKILL.md) とIssueに従います。必要な検証、公開・反映、稼働確認を済ませてからDoneにします。フックの通過はこれらの証明になりません。
 
 ## 自動で保留する場合
 

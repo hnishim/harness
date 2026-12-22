@@ -940,7 +940,7 @@ class HarnessControlPlaneSyncTests(unittest.TestCase):
                 response = self.handle_with_harness(module, harness, harness)
             self.assertIn("harness_reason=post_readback_mismatch", self.context(response))
 
-    def test_blocked_context_explicitly_prohibits_implementation_loop_start(self) -> None:
+    def test_blocked_context_reports_harness_gate(self) -> None:
         module = load_hook_module()
         with tempfile.TemporaryDirectory() as temp:
             _, harness_remote, harness = self.make_remote_pair(Path(temp) / "harness")
@@ -949,7 +949,7 @@ class HarnessControlPlaneSyncTests(unittest.TestCase):
             response = self.handle_with_harness(module, harness, harness)
         context = self.context(response)
         self.assertIn("harness_gate=blocked", context)
-        self.assertIn("implementation_loop_start=prohibited", context)
+        self.assertNotIn("implementation_loop_start=", context)
 
 
 if __name__ == "__main__":

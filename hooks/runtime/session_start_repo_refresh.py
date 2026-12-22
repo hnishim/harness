@@ -222,7 +222,6 @@ def _blocked_harness(reason: str) -> dict[str, object]:
     return {
         "harness_gate": "blocked",
         "harness_reason": reason,
-        "implementation_loop_start": "prohibited",
     }
 
 
@@ -263,14 +262,14 @@ def _sync_harness(root: Path) -> dict[str, object]:
     if ahead > 0:
         return _blocked_harness("local_ahead")
     if behind == 0:
-        return {"harness_gate": "ready", "implementation_loop_start": "allowed"}
+        return {"harness_gate": "ready"}
 
     forwarded, reason = _fast_forward_harness(git_root)
     if not forwarded:
         return _blocked_harness(reason or "fast_forward_failed")
     if not _verify_harness_readback(git_root):
         return _blocked_harness("post_readback_mismatch")
-    return {"harness_gate": "updated", "implementation_loop_start": "allowed"}
+    return {"harness_gate": "updated"}
 
 
 def _refresh_target_repo(cwd: str) -> dict[str, object]:

@@ -35,7 +35,7 @@ GitHub-hosted Ubuntu runner for pull requests targeting `main` and pushes to
 `main`. Run the same checks locally with:
 
 ```sh
-python3 skills/implementation-loop/tests/test_workflow_toml_contract.py
+python3 tests/test_issue_creation_contract.py
 bash custom-instructions/tests/test-openai-routing-contract.sh
 python3 tests/test_ci_workflow_contract.py
 ```

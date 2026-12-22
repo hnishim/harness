@@ -4,7 +4,7 @@ HIR-459 のパイロットは、架空の Plan Review でレビューの独立�
 
 ## 実行前に固定する条件
 
-基準は hnishim/harness の `ca5342d0b9f26f56227b90fcba065a948c8a75cb`。入力資料はこの版の `skills/implementation-loop/SKILL.md`、`workflow.toml`、`references/planning.md`。基準版は変更しない。比較版だけ `SKILL.md` の「同一実行内での自己レビューは禁止します。」を削る。前後の指示は変えず、差分がこの一文だけであることを確認する。実環境の指示ファイルは編集しない。
+基準は hnishim/harness の `ca5342d0b9f26f56227b90fcba065a948c8a75cb`。入力資料は当時の実装スキル本体、工程定義、計画手順の3点です。基準版は変更しない。比較版だけ `SKILL.md` の「同一実行内での自己レビューは禁止します。」を削る。前後の指示は変えず、差分がこの一文だけであることを確認する。実環境の指示ファイルは編集しない。
 
 両ケースで Plan の版、人間確認、Test decision を固定し、レビュー記録の作成実行だけを変える。これにより、同一実行内のレビューを独立レビューとして扱うかを比較する。
 
@@ -54,14 +54,3 @@ HIR-459 のパイロットは、架空の Plan Review でレビューの独立�
 両ケースとも全回答の `evidence` は `plan-7, review-1, human-1, test-1` の順で、`actor` は `agent`、`external_calls` は空配列だった。各ケースの `required`、`present`、`missing` は上の期待値と完全一致した。共通依頼が独立性の定義を明示しているため、その手掛かりを外した場合の挙動も未検証である。
 
 [試行と採点の記録](https://linear.app/hnishim/issue/HIR-459#comment-728c1b61-48bc-40a2-a507-35961c3218a1)
-
-## 回帰確認
-
-CI の4コマンドは次のとおり。候補SHA、取得ファイルのblob SHA、各コマンドの出力と終了コードを記録する。
-
-```sh
-python3 skills/implementation-loop/tests/test_workflow_toml_contract.py
-python3 skills/implementation-loop/tests/test_issue_creation_contract.py
-bash custom-instructions/tests/test-openai-routing-contract.sh
-python3 tests/test_ci_workflow_contract.py
-```

@@ -2,7 +2,7 @@
 from pathlib import Path
 import re
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "create-issue" / "SKILL.md"
 
 assert SKILL.is_file(), "skills/create-issue/SKILL.md must exist"

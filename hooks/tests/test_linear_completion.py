@@ -61,6 +61,11 @@ class Completion(unittest.TestCase):
             self.request()
             self.assertIn("判定していません", self.run_cli("--check", "TEST-1"))
 
+    def test_retired_workflow_cannot_prepare(self):
+        self.run_cli("--prepare", "TEST-1", "--workflow", "implementation-loop",
+                     "--reason", "調査のみ", error="invalid choice")
+        self.assertFalse(self.record.exists())
+
     def test_prepare_restore_and_explicit_revocation(self):
         self.run_cli("--prepare", "TEST-1", "--workflow", "implementation", "--reason", "調査のみ")
         self.assertNotIn("thread", json.loads(self.record.read_text()))

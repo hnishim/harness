@@ -9,18 +9,7 @@
 
 ## 実装ワークフローの振り分け
 
-Linear Issueを起点とする実装・修正・調査では、ユーザーが `$implementation` を指定した場合と、Linearの最新の作業記録で同方式の継続を確認できる場合は `$implementation` を使う。方式の変更はユーザーの最新の指定を優先する。それ以外はローカル環境・リモート環境ともに `implementation-loop` を既定とする。
-
-以下は `implementation-loop` にのみ適用する。
-
-- 実行開始時に最新のLinear Issue、Harness、対象リポジトリを取得する。`workflow.toml` に従い、Statusに対応するaction、必要能力、modeの制約を確認する
-- Local worktreeが利用できる場合はlocal Git backendを使う
-- Local worktreeを使えず、remote-only環境でGitHubの読取り・書込みができる場合は、現在有効なSkillに定義されたremote Git backendを使い、同じIssue専用作業ブランチで作業を続ける
-- 技術検証後に統合・反映し、Closeでは受入・明示指示・公開先の実状態を照合する。ローカル反映が必要なら実利用まで確認できる環境に引き継ぐ
-- Bug/Spikeはmodeとして扱い、別ワークフローへ分岐しない
-- 独立レビュー担当を現在の実行で確保できない場合は、該当するレビューステータスを維持し、再開に必要な資料をLinearに保存して別の実行へ引き継ぐ
-- Local-only検証ができない場合は未検証のまま引き継ぎ、検証が成功したことにはしない
-- Status遷移、承認と対象の版の対応、承認の無効化、Git操作の安全条件をこの文書に重複して定義せず、Harnessを参照する
+Linear Issueを起点とする実装・修正・調査とその再開には、ローカル環境・リモート環境ともに `$implementation` を使う。
 
 ## macOSのアプリケーション固有リソースの命名
 
@@ -41,7 +30,7 @@ Linear Issueを起点とする実装・修正・調査では、ユーザーが `
 - ローカルリポジトリの状態・差分の確認や、branch、stage、commit、fetch、pull、pushにはGit CLIを使用する
 - ローカル環境でstage/commit/pushをまとめて実行する場合は `git-add-commit-push` を使用する
 - GitHub上のIssue、Pull Request、CI、リポジトリ情報には利用可能ならGitHubプラグインを使用する
-- ローカルのworktreeを利用できない実行では、`implementation-loop` の場合はそのremote Git backendに従い、GitHub API／コネクタで候補ブランチを操作し、検証済み変更をリポジトリの規則・必須チェックに従って統合する
+- ローカルのworktreeを利用できない実行では、GitHubへの読み書きが可能な場合に限り、GitHub API／コネクタでIssue専用の候補ブランチを操作し、検証済み変更をリポジトリの規則・必須チェックに従って統合する
 - `gh` CLIはGitHubプラグインで実行できない操作に必要な場合だけ使う
 - Sandbox内で `gh` の認証エラーが発生したことだけを根拠に、GitHubの認証が無効だと判断しない
 - GitHubプラグインまたは通常のGit／`gh` で実行できる操作は、ツールエラーが発生したという理由だけでBrowser Useへ切り替えない

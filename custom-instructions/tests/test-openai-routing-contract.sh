@@ -5,18 +5,8 @@ SOURCE="$SCRIPT_DIR/../openai-instructions.md"
 [ -f "$SOURCE" ] || { printf '[ERROR] source file is missing: %s\n' "$SOURCE" >&2; exit 1; }
 
 for required in \
-    'implementation-loop' \
-    '`implementation-loop` を既定とする' \
-    'ユーザーが `$implementation` を指定' \
-    'Linearの最新の作業記録で同方式の継続' \
-    '以下は `implementation-loop` にのみ適用' \
-    'workflow.toml' \
-    'worktree' \
-    'Closeでは受入・明示指示・公開先の実状態を照合' \
-    'ローカル反映が必要なら実利用まで確認' \
-    'Bug/Spike' \
-    '独立レビュー担当' \
-    'Local-only検証' \
+    'Linear Issueを起点とする実装・修正・調査とその再開' \
+    'ローカル環境・リモート環境ともに `$implementation` を使う' \
     'Git CLIを使用する' \
     'git-add-commit-push' \
     'GitHubプラグイン'; do
@@ -31,7 +21,7 @@ remote_backend_line=$(/usr/bin/grep -E 'worktree.*(使え|利用できな).*GitH
     printf '[ERROR] unavailable local worktree must route to a GitHub backend\n' >&2
     exit 1
 }
-for remote_required in 'implementation-loop' 'remote Git backend' '候補ブランチ'; do
+for remote_required in 'GitHub API' '必須チェック' '候補ブランチ'; do
     printf '%s\n' "$remote_backend_line" | /usr/bin/grep -Fq -- "$remote_required" || {
         printf '[ERROR] remote backend must use the shared workflow and candidate branch: %s\n' "$remote_required" >&2
         exit 1

@@ -9,9 +9,7 @@ metadata:
 
 ## 契約
 
-このSkillの起動は、会話または承認済みPlanから一意に特定できる対象範囲への `git add`、`git commit`、通常の `git push` の承認を含む。`implementation-loop` から `checkpoint` として明示的に委譲された場合は、local `git add`/`git commit` の承認を含むが、pushは含まない。`publish-checkpoint` として明示的に委譲された場合は、既存checkpoint chainのpushの承認を含むが、新しいcommitは含まない。安全チェックを通過した後は段階ごとの追加承認を求めない。
-
-`implementation-loop` からClose処理として委譲された場合は、親Agentが検証した対象Issue、対象範囲、明示的Close指示を承認根拠として引き継ぐ。Push先の明示がなければ `origin/main` を使い、明示された場合だけその送信先を使う。
+このSkillの起動は、会話または承認済みPlanから一意に特定できる対象範囲への `git add`、`git commit`、通常の `git push` の承認を含む。`checkpoint` として明示的に委譲された場合は、local `git add`/`git commit` の承認を含むが、pushは含まない。`publish-checkpoint` として明示的に委譲された場合は、既存checkpoint chainのpushの承認を含むが、新しいcommitは含まない。安全チェックを通過した後は段階ごとの追加承認を求めない。
 
 承認は対象範囲や権限を拡張しない。対象不明、秘密情報、Git途中状態、remote先行/分岐、outgoing commit provenance不明、force pushが必要、認証・外部送信権限不足などでは停止する。`checkpoint` はremoteへ送信せず、`publish-checkpoint` は親Agentから渡された対象Issueの許可checkpoint chain以外のcommitを作成・送信しない。
 
