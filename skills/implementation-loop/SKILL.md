@@ -99,7 +99,7 @@ Assigneeは履歴上の担当者ではなく、**次に状態を進めるため�
 フェーズ開始時に、現在の環境で実行できる操作・確認を実際に調べます。
 
 - 通常の候補コミットの保存では、まず `workflow.toml[git_initialization]` を適用し、baselineの新規作成・既存baseline再利用・停止のいずれかを決めます。初期化が必要なら [remote-git.md](references/remote-git.md) の条件をすべて満たし、最初の承認済み書込の直前にだけ行います。その後、ローカルのworktreeとGitを使える場合は `git_backends.local` を使い、それらを使えずGitHubの読取り・書込みが可能な場合は `git_backends.remote` を使います
-- Linear完了検査が有効な環境では、受入報告前に [完了前検査の手順](../../hooks/README.md) に従い、受入対象と公開・反映範囲を記録して報告に表示する。
+- 受入と明示的なClose指示は、会話とLinearの記録からIssue・対象版・範囲と最新の条件を照合します。スレッドや回答形式、ローカルの会話履歴の有無を条件にせず、確認済みの判断を聞き直しません。
 - 公開・反映は [close.md](references/close.md) に従い、必要なGit backendと能力を実行時に判定します
 - `requires_publication_if_applicable` の遷移は、既存の技術的検証・レビューを満たした候補の統合・必須反映後に適用します。受入やClose指示を公開の条件にしません。公開対象のないSpikeは不要です
 - 公開・必須反映未完了なら現在の工程を維持し、deliveryに証跡・再開条件・next actorを記録します

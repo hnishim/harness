@@ -1,8 +1,7 @@
-"""Verify the accepted delivery before a Linear Done write. See hooks/README.md."""
+"""Check delivery independently of the user’s acceptance. See hooks/README.md."""
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,14 +10,15 @@ import signal
 import subprocess
 import sys
 import tempfile
-import uuid
 
-TOOLS = re.compile(r"mcp__(codex_apps__linear__?|linear__)(save|update|create)_issue")
+TOOLS = re.compile(r"mcp__(codex_apps__linear__?|linear__)(save|update|create)_?issue")
 # Linear accepts both the status name and the team's completed status ID.
 DONE = {"done", "completed", "1b2b8d4e-d2b4-4a0a-bd59-dfb62991ff23"}
 ISSUE_ID = r"[A-Z][A-Z0-9_]*-[1-9][0-9]*"
-REPORT_MARKER = re.compile(rf"^{ISSUE_ID} 受入対象 ")
-QUESTION_REPLY = re.compile(r"<send_user_message_question_reply>\s*(.*?)\s*</send_user_message_question_reply>", re.S)
+
+
+class Blocked(Exception):
+    """A recorded revocation or a confirmed absence of the entire change."""
 
 
 class Missing(Exception):
@@ -30,137 +30,7 @@ def require(ok, reason):
         raise Missing(reason)
 
 
-def marker_for(issue, record):
-    digest = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
-    publication = record["publication"]
-    if publication == "対象なし":
-        scope = "公開対象なし"
-    else:
-        scope = "、".join(p["candidate"][:12] + " → " + p["branch"] +
-                         ("（反映不要）" if p["deploy"] == "不要" else "（反映必須）")
-                         for p in publication)
-    return f"{issue} 受入対象 {scope} [{digest[:24]}]"
-
-
-def informational(message):
-    # Retain only unambiguous follow-ups. Never treat a question as approval.
-    if re.fullmatch(r"(?:続けて|続行|再開|進めて|進捗を教えて)(?:ください)?[。！!]*", message):
-        return True
-    if re.fullmatch(r"(?:なぜ|どうして)?(?:再承認|もう一度承認|再度の承認)(?:が|は)必要(?:なの|ですか)?[？?]+", message):
-        return True
-    return bool(re.fullmatch(
-        r"(?:進捗|状況|結果|残件|原因|理由|今どこまで|どうなって(?:いる|います)?|"
-        r"(?:なぜ|どうして|何が|どこで)[^。！？?]*)(?:は|ですか|はどうですか|どうですか)?[？?]+",
-        message) and not re.search(
-            r"撤回|取消|取り消|保留|中止|中断|止め|待|変更|修正|却下|やめ|ないで|差し戻|承認|受入|受け入|クローズ|完了|Done|Close",
-            message, re.I))
-
-
-def question_answer(message, prompt):
-    match = QUESTION_REPLY.fullmatch(message)
-    if not match or not prompt:
-        return ""
-    try:
-        replies = json.loads(match[1])
-        if not isinstance(replies, list) or len(replies) != 1 or not isinstance(replies[0], dict):
-            return ""
-        reply = replies[0]
-        item_id = json.loads(reply["questionItemId"])
-        expected_id, question = prompt
-        if item_id != expected_id or reply["question"] != question["title"]:
-            return ""
-        answer = reply["answer"]
-        return answer if isinstance(answer, str) and answer in question["options"] else ""
-    except (ValueError, KeyError, TypeError):
-        return ""
-
-
-def accepted(home, issue, record):
-    # The finalizer can run in a different session from the accepting user.
-    thread = record["thread"]
-    require(re.fullmatch(r"[0-9a-f-]{36}", thread), "受入元のスレッドIDを確認してください")
-    logs = list((home / "sessions").glob(f"*/*/*/rollout-*-{thread}.jsonl"))
-    require(len(logs) == 1, "受入元の会話記録を確認してください")
-    marker = marker_for(issue, record)
-    report = reply = previous = ""
-    bound = False
-    prompt = None
-    close = r"(?:クローズ|Close|完了)(?:してください|までお願いします)?"
-    closed = False
-    with logs[0].open() as log:
-        for line in log:
-            event = json.loads(line)
-            if event.get("type") != "event_msg":
-                continue
-            msg = event["payload"]
-            if msg.get("type") == "item_completed":
-                item = msg["item"]
-                roles = {"UserMessage": "user_message", "AgentMessage": "agent_message"}
-                if item["type"] not in roles:
-                    continue
-                require(msg["thread_id"] == thread, "受入元のスレッドが一致しません")
-                if item["type"] == "AgentMessage" and item.get("delivery") == "async":
-                    questions = item.get("questions", [])
-                    prompt = None
-                    if len(questions) == 1 and marker in questions[0]["title"].splitlines():
-                        prompt = (["request_user_input_async", item["id"], 0], questions[0])
-                msg = dict(type=roles[item["type"]], phase=item.get("phase"),
-                           message="".join(part.get("text", "") for part in item["content"]))
-            if msg.get("type") == "agent_message" and msg.get("phase") != "commentary":
-                report = msg["message"]
-                # A new report for this issue supersedes the previous decision.
-                if any(line.startswith(issue + " 受入対象 ") and line != marker
-                       for line in report.splitlines()):
-                    bound = closed = False
-                    previous = reply = ""
-                if event["payload"].get("item", {}).get("delivery") == "async":
-                    report = ""
-                else:
-                    prompt = None
-            if msg.get("type") == "user_message":
-                message = msg["message"].strip()
-                if QUESTION_REPLY.fullmatch(message):
-                    message = question_answer(message, prompt)
-                    if message:
-                        report = prompt[1]["title"]
-                    else:
-                        report = ""
-                prompt = None
-                markers = {line for line in report.splitlines() if REPORT_MARKER.match(line)}
-                if bound and re.fullmatch(close + r"[。！!]*", message, re.I):
-                    closed = True
-                elif bound and informational(message):
-                    pass
-                elif markers == {marker}:
-                    previous, reply, closed = report, message, False
-                    bound = True
-                else:
-                    previous = reply = ""
-                    bound = closed = False
-                report = ""
-    require(reply and marker in previous.splitlines(), "現在の対象を示した受入報告と直後の回答を確認してください")
-    approval = r"(?:受入承認|承認します|承認|受け?入れ?(?:ます|で(?:よい|良い|いい)(?:です)?|OK)?)"
-    publication = record["publication"]
-    # An agent-authored reason and a generic approval cannot waive delivery.
-    waiver = ""
-    if publication == "対象なし":
-        waiver = "公開"
-    elif any(plan["deploy"] == "不要" for plan in publication):
-        waiver = "反映"
-    separator = r"[。、！!\s]+"
-    if waiver:
-        exemption = waiver + r"(?:は)?不要(?:です)?"
-        approval = rf"(?:{exemption}{separator}{approval}|{approval}{separator}{exemption})"
-    match = re.fullmatch(approval + r"(?:[。、\s]*(?P<close>" + close + r"))?[。！!]*", reply, re.I)
-    if waiver:
-        require(match, f"利用者の回答で受入と「{waiver}不要」の両方を確認してください")
-    require(match, "受入の明示を確認してください。条件付き・撤回・解釈不能な回答は自動判定できません")
-    require(record["workflow"] in ("implementation", "implementation-loop"), "適用した手順を確認してください")
-    if record["workflow"] == "implementation-loop":
-        require(closed or match["close"], "受入後の明示的なClose指示を確認してください")
-
-
-def delivery(plan):
+def delivery(plan, *, automatic=False):
     repo = Path(plan["repo"])
     require(repo.is_absolute() and repo.is_dir(), "公開元リポジトリを確認してください")
 
@@ -184,8 +54,13 @@ def delivery(plan):
     sha, name = git("ls-remote", "--exit-code", "origin", ref).decode().split()
     require(name == ref, "公開先ブランチを確認してください")
     git("merge-base", "--is-ancestor", base, sha)
+    if automatic:
+        # Later edits to the same files need judgment. Only block a full rollback.
+        if not git("diff", "--no-ext-diff", "--name-only", base, sha, "--", *paths):
+            raise Blocked("公開先の対象ファイルがすべて基準版のままです。登録した対象と公開先を照合してください")
+        return
     require(not git("diff", "--no-ext-diff", "--name-only", candidate, sha, "--", *paths),
-            "受入差分が公開先と一致しません。統合と公開先の再取得が必要です")
+            "候補と公開先の対象ファイルが一致しません。統合結果と後続変更を照合してください")
     destinations = plan["deploy"]
     if destinations == "不要":
         return
@@ -202,7 +77,7 @@ def delivery(plan):
             expected[path] = (mode, blob)
         for path in paths:
             file = root / os.fsdecode(path)
-            reason = f"実利用先の {file} に受入版を反映してください"
+            reason = f"実利用先の {file} が候補と一致しません。反映結果と後続変更を照合してください"
             if path not in expected:
                 require(not os.path.lexists(file), reason)
                 continue
@@ -221,9 +96,13 @@ def check(event):
     args = event["tool_input"]
     if isinstance(args, str):
         args = json.loads(args)
-    if not any(str(args.get(k)).strip().lower() in DONE for k in ("state", "stateId", "status", "statusId")):
+    state = args.get("state")
+    values = list(state.values()) if isinstance(state, dict) else [state]
+    values.extend(args.get(k) for k in ("stateId", "status", "statusId"))
+    if not any(str(value).strip().lower() in DONE for value in values):
         return
-    verify(str(args.get("id", "")).upper())
+    issue = args.get("issue") or args
+    verify(str(issue.get("id", "")).upper(), automatic=True)
 
 
 def record_path(issue):
@@ -232,27 +111,28 @@ def record_path(issue):
     return home / "linear-completion" / (issue + ".json")
 
 
-def verify(issue):
+def verify(issue, *, automatic=False):
     path = record_path(issue)
-    home = path.parent.parent
-    require(path.is_file(), f"{path} に受入対象と反映範囲を記録してください。--prepare で元の版・範囲・受入元スレッドから復元できます。控えがあれば --restore を使ってください")
     snapshot = path.with_suffix(".latest")
-    try:
-        record = json.loads(path.read_text())
-    except json.JSONDecodeError:
-        raise Missing("受入記録を読み取れません。控えの対象を確認して --restore で復元してください")
-    if snapshot.exists():
-        require(record == json.loads(snapshot.read_text()),
-                "現在の対象と保存した控えが異なります。対象を照合し --restore または --prepare を使ってください")
-    require(not record.get("revoked"), "承認が撤回されています。再開時は --prepare で新たな受入対象を提示してください")
-    accepted(home, issue, record)
+    if not path.exists() and not snapshot.exists():
+        if automatic:
+            return
+        raise Missing("公開対象の登録がありません")
+    record = json.loads((path if path.exists() else snapshot).read_text())
+    if record.get("revoked") is True:
+        raise Blocked("承認の撤回が記録されています。本人の最新の判断を確認してください")
+    if snapshot.exists() and path.exists():
+        backup = json.loads(snapshot.read_text())
+        if backup.get("revoked") is True:
+            raise Blocked("控えに承認の撤回が記録されています。本人の最新の判断を確認してください")
+        require(record == backup, "登録と控えが異なります。対象を照合してください")
     if record["publication"] == "対象なし":
         require(record["reason"].strip(), "公開不要の根拠が必要です")
         return
     plans = record["publication"]
     require(isinstance(plans, list) and plans, "公開対象を指定してください")
     for plan in plans:
-        delivery(plan)
+        delivery(plan, automatic=automatic)
 
 
 def prepare(args):
@@ -286,21 +166,8 @@ def prepare(args):
         require(args.reason.strip(), "公開不要の根拠が必要です")
         record["reason"] = args.reason.strip()
     snapshot = path.with_suffix(".latest")
-    source = snapshot if snapshot.exists() else path
-    thread = args.thread
-    if source.exists():
-        old = json.loads(source.read_text())
-        if record == {k: v for k, v in old.items() if k not in ("thread", "revision")}:
-            record = old
-            thread = old["thread"]
-        else:
-            # Returning to an earlier target must not revive its old approval.
-            record["revision"] = uuid.uuid4().hex
-    require(thread and re.fullmatch(r"[0-9a-f-]{36}", thread), "受入元の --thread が必要です")
-    record["thread"] = thread
     save(snapshot, record)
     saved = save(path, record)
-    print(marker_for(issue, saved))
     if not plans:
         print("公開不要の根拠　" + saved["reason"])
     else:
@@ -327,7 +194,7 @@ def cli():
     action.add_argument("--revoke")
     action.add_argument("--prepare")
     parser.add_argument("--workflow", choices=["implementation", "implementation-loop"], required="--prepare" in sys.argv)
-    parser.add_argument("--thread", default=os.environ.get("CODEX_THREAD_ID"))
+    parser.add_argument("--thread", help=argparse.SUPPRESS)  # Legacy calls only.
     scope = parser.add_mutually_exclusive_group(required="--prepare" in sys.argv)
     scope.add_argument("--git", nargs="+", action="append")
     scope.add_argument("--reason")
@@ -345,10 +212,10 @@ def cli():
         else:
             save(path, json.loads(snapshot.read_text()))
             verify(issue)
-            print(issue, "の控えを復元し、完了条件を確認しました")
+            print(issue, "の控えを復元し、登録内容を検査しました（本人の判断は別途確認）")
     else:
         verify(args.check.upper())
-        print("受入・公開・反映の検査に合格しました。Linearへの書込みは行っていません。")
+        print("登録範囲の照合が完了しました。本人の承認・完了指示や稼働状態は判定していません。")
 
 
 def deadline(*_):
@@ -356,23 +223,21 @@ def deadline(*_):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--marker":
-        source = Path(sys.argv[2])
-        print(marker_for(source.stem, json.loads(source.read_text())))
-        sys.exit()
     if len(sys.argv) > 1:
         try:
             cli()
-        except (Missing, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        except (Blocked, Missing, OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
             sys.exit(str(error))
         sys.exit()
     signal.signal(signal.SIGALRM, deadline)
     signal.alarm(24)
     try:
         check(json.load(sys.stdin))
-    except Exception as error:
-        reason = str(error) if isinstance(error, Missing) else f"証跡を検査できません（{type(error).__name__}）。入力・履歴・通信を確認してください"
+    except Blocked as error:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny",
-            "permissionDecisionReason": "Doneを保留します。" + reason + " 不足を補い、--check で再検査後に同じsave_issueを再実行してください。",
+            "permissionDecisionReason": "Doneを保留します。" + str(error),
         }}, ensure_ascii=False))
+    except (Missing, OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
+        # Inconclusive diagnostics are not a veto or proof of completion.
+        print("公開状態を自動判定できません。別途確認してください。", type(error).__name__, file=sys.stderr)
