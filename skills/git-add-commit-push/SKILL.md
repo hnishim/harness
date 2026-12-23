@@ -9,6 +9,8 @@ metadata:
 
 ## 契約
 
+コミットとPRには管理先を含む参照だけを残す。自動クローズするキーワードや連携を使わず、反映確認後の終了判断を分離する。
+
 このSkillの起動は、会話または承認済みPlanから一意に特定できる対象範囲への `git add`、`git commit`、通常の `git push` の承認を含む。`checkpoint` として明示的に委譲された場合は、local `git add`/`git commit` の承認を含むが、pushは含まない。`publish-checkpoint` として明示的に委譲された場合は、既存checkpoint chainのpushの承認を含むが、新しいcommitは含まない。安全チェックを通過した後は段階ごとの追加承認を求めない。
 
 承認は対象範囲や権限を拡張しない。対象不明、秘密情報、Git途中状態、remote先行/分岐、outgoing commit provenance不明、force pushが必要、認証・外部送信権限不足などでは停止する。`checkpoint` はremoteへ送信せず、`publish-checkpoint` は親Agentから渡された対象Issueの許可checkpoint chain以外のcommitを作成・送信しない。
@@ -33,7 +35,7 @@ Git状態を変更する処理は原則カスタムAgent `git-actions` へ委譲
 - 対象pathに未コミット変更がない
 - Target remote/refが一意に確定し、読み書き先が同じリポジトリである。完全なref名を照会し、失敗や応答不明を不存在と扱わない
 - Refが存在すれば取得した先端を比較起点とする。不存在なら明示されたIssue専用ブランチに限り、deliveryに記録した同一リポジトリ由来の承認済み `baseline_sha` を起点とする。いずれもHEADの祖先であることを確認する
-- `allowed_checkpoint_shas` が親Agentから明示され、Linearへ記録・readback済みの当該Issue checkpointだけから構成される
+- `allowed_checkpoint_shas` が親Agentから明示され、対象の管理先（HIR-N はLinear、wia#N は非公開の hnishim/whereiam）に記録し再取得済みの当該Issue checkpointだけから構成される
 - `allowed_checkpoint_shas` は比較起点から未到達のcheckpointだけを古い順に含み、`git rev-list --reverse <起点SHA>..HEAD` と順序を含めて完全一致する
 - 既存refがHEADより先行・分岐しておらず、outgoing commitに対象Issue外・由来不明・未承認のものがない
 - Force push/rebase/reset等の履歴書換えを必要としない

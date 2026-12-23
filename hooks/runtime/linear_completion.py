@@ -11,14 +11,17 @@ import subprocess
 import sys
 import tempfile
 
-TOOLS = re.compile(r"mcp__(codex_apps__linear__?|linear__)(save|update|create)_?issue")
+LINEAR = re.compile(r"mcp__(codex_apps__linear__?|linear__)(save|update|create)_?issue")
+GITHUB = re.compile(r"mcp__(codex_apps__github__?|github__)update_?issue")
+REPO = "hnishim/whereiam"
+UUID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 # Linear accepts both the status name and the team's completed status ID.
 DONE = {"done", "completed", "1b2b8d4e-d2b4-4a0a-bd59-dfb62991ff23"}
 ISSUE_ID = r"[A-Z][A-Z0-9_]*-[1-9][0-9]*"
 
 
 class Blocked(Exception):
-    """A recorded revocation or a confirmed absence of the entire change."""
+    """Hold an attempted completion."""
 
 
 class Missing(Exception):
@@ -91,24 +94,87 @@ def delivery(plan, *, automatic=False):
 
 
 def check(event):
-    if not TOOLS.fullmatch(event["tool_name"]):
+    tool = event["tool_name"]
+    if not (LINEAR.fullmatch(tool) or GITHUB.fullmatch(tool)):
         return
     args = event["tool_input"]
     if isinstance(args, str):
         args = json.loads(args)
+    if GITHUB.fullmatch(tool):
+        if str(args.get("repository_full_name")).lower() != REPO or args.get("state") != "closed":
+            return
+        if args.get("state_reason") in ("not_planned", "duplicate"):
+            return
+        strict_check(f"WIA#{args['issue_number']}")
+        return
     state = args.get("state")
     values = list(state.values()) if isinstance(state, dict) else [state]
     values.extend(args.get(k) for k in ("stateId", "status", "statusId"))
     if not any(str(value).strip().lower() in DONE for value in values):
         return
     issue = args.get("issue") or args
-    verify(str(issue.get("id", "")).upper(), automatic=True)
+    key = str(issue.get("id", ""))
+    if re.fullmatch(UUID, key.lower()):
+        link = binding(key)
+        require(link.exists(), "LinearのUUIDとHIR番号の対応が未確認です")
+        key = json.loads(link.read_text())["identifier"]
+        require(re.fullmatch(r"HIR-[1-9][0-9]*", key), "Linearの対応を確認してください")
+        if record_path(key).exists() or record_path(key).with_suffix(".latest").exists():
+            strict_check(key)
+            return
+    require(re.fullmatch(ISSUE_ID, key.upper()), "Linearの識別子を確認してください")
+    verify(key.upper(), automatic=True)
+
+
+def strict_check(key):
+    try:
+        verify(key)
+    except (Missing, OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
+        raise Blocked("登録・反映を照合できません。" + str(error)) from error
+
+
+def home():
+    return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+
+
+def binding(uid):
+    require(re.fullmatch(UUID, uid.lower()), "LinearのUUIDを確認してください")
+    return home() / "linear-completion" / "ids" / (uid.lower() + ".json")
+
+
+def bind(identifier, uid):
+    require(re.fullmatch(r"HIR-[1-9][0-9]*", identifier), "HIR番号を確認してください")
+    path = binding(uid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("x") as stream:
+            json.dump({"identifier": identifier}, stream)
+    except FileExistsError:
+        pass
+    require(json.loads(path.read_text()) == {"identifier": identifier}, "登録済みの対応と異なります")
+
+
+def preflight(key, data):
+    repo = data["repo"]
+    require(repo["repository_full_name"] == REPO and str(repo["id"]) == "1470945105"
+            and repo["visibility"] == "private" and repo["archived"] is False,
+            "非公開の対象リポジトリを確認してください")
+    require(data["actor"] == "hnishim-agent" and repo["permissions"]["push"] is True,
+            "操作主体と権限を確認してください")
+    if key != "new":
+        require(re.fullmatch(r"wia#[1-9][0-9]*", key), "wia#番号を指定してください")
+        issue = data["issue"]
+        number = int(key[4:])
+        require(issue["issue_number"] == number and "pull_request" not in issue
+                and issue["url"] == f"https://github.com/{REPO}/issues/{number}",
+                "対象Issueを確認してください")
 
 
 def record_path(issue):
+    if re.fullmatch(r"WIA#[1-9][0-9]*", issue):
+        return home() / "github-completion" / REPO / (issue[4:] + ".json")
     require(re.fullmatch(ISSUE_ID, issue), "既存のIssue識別子（例 HIR-123）をidに指定してください")
-    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    return home / "linear-completion" / (issue + ".json")
+    return home() / "linear-completion" / (issue + ".json")
 
 
 def verify(issue, *, automatic=False):
@@ -189,6 +255,8 @@ def save(path, record):
 def cli():
     parser = argparse.ArgumentParser()
     action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--bind-linear", nargs=2, metavar=("HIR-N", "UUID"))
+    action.add_argument("--preflight-github", metavar="new|wia#N")
     action.add_argument("--check")
     action.add_argument("--restore")
     action.add_argument("--revoke")
@@ -199,7 +267,11 @@ def cli():
     scope.add_argument("--git", nargs="+", action="append")
     scope.add_argument("--reason")
     args = parser.parse_args()
-    if args.prepare:
+    if args.bind_linear:
+        bind(*args.bind_linear)
+    elif args.preflight_github:
+        preflight(args.preflight_github, json.load(sys.stdin))
+    elif args.prepare:
         prepare(args)
     elif args.revoke or args.restore:
         issue = (args.revoke or args.restore).upper()
@@ -236,7 +308,7 @@ if __name__ == "__main__":
     except Blocked as error:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny",
-            "permissionDecisionReason": "Doneを保留します。" + str(error),
+            "permissionDecisionReason": "完了を保留します。" + str(error),
         }}, ensure_ascii=False))
     except (Missing, OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
         # Inconclusive diagnostics are not a veto or proof of completion.

@@ -5,6 +5,7 @@ model_reasoning_effort = "low"
 developer_instructions = """
 人間による受入承認の対象と範囲に従い、$implementation の完了条件を満たすまで作業を実行する。
 適用される指示とスキルに従い、Git、GitHub、Linear、作業環境を操作する。
+HIR-N はLinear、wia#N は非公開の hnishim/whereiam で、最新の撤回・許可範囲と先行条件を再確認する。$implementation の完了前検査に従い、統合差分・必須CI・通常環境反映・稼働と終了許可を個別に照合し、終了後に状態と理由を再取得する。
 追加判断が必要な場合は、状況と判断事項を親エージェントに返す。
 完了時は、実行結果、確認根拠、残件を親エージェントに報告する。
 """
