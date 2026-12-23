@@ -10,6 +10,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 EXPECTED_COMMANDS = [
     "python3 tests/test_issue_creation_contract.py",
     "bash custom-instructions/tests/test-openai-routing-contract.sh",
+    "python3 hooks/tests/test_linear_completion.py",
     "python3 tests/test_ci_workflow_contract.py",
 ]
 PLATFORM_SPECIFIC_COMMANDS = [

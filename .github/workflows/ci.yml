@@ -18,5 +18,7 @@ jobs:
         run: python3 tests/test_issue_creation_contract.py
       - name: OpenAI routing contract
         run: bash custom-instructions/tests/test-openai-routing-contract.sh
+      - name: Issue completion checks
+        run: python3 hooks/tests/test_linear_completion.py
       - name: CI workflow contract
         run: python3 tests/test_ci_workflow_contract.py

@@ -1,11 +1,17 @@
 ---
 name: create-issue
-description: Linear Issueを短い課題定義として作成し、必要な場合だけ同一Planコメントへ未承認の初稿を保存する。
+description: LinearまたはWhereiamのGitHub Issueを短い課題定義として作成し、必要な場合だけ同一Planコメントへ未承認の初稿を保存する。
 metadata:
   notion_sync: "false"
 ---
 
 # Create Issue
+
+## 起票先
+
+共通指示の新規起票先に従い、Whereiam製品固有の課題だけを切替対象にします。設定不明時は切替を推測しません。既存の課題は `HIR-N` と `wia#N` を区別し、番号単独では両側の候補を確認するまで書き込みません。対象・目的で終了済みを含めて検索し、既存の同一課題を再利用します。結果不明時は再検索・直接取得してから再試行し、他方への代替起票はしません。
+
+GitHubでは起票前から `$implementation` の「管理先の確認」に従い、非公開・権限を検査します。起票後は番号、URL、状態と次の担当を再取得します。GitHubで購読目的の一時担当変更は行いません。両経路とも以下の本文・計画の方針を使います。
 
 ## 目的
 
@@ -30,7 +36,7 @@ Issue作成時点でPlanningを先取りしてDescriptionを肥大化させま�
 - Planningで別のPlanコメントを作って重複させない
 - 詳細設計が確定していない事項は未確認として残す
 
-## Subscription保証
+## Linear限定のSubscription保証
 
 Agentが起票するIssueでは、HiroのSubscriptionを **assignee bootstrap** で一度だけ保証します。
 
