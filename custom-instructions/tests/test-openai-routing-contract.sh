@@ -5,7 +5,7 @@ SOURCE="$SCRIPT_DIR/../openai-instructions.md"
 [ -f "$SOURCE" ] || { printf '[ERROR] source file is missing: %s\n' "$SOURCE" >&2; exit 1; }
 
 for required in \
-    'Linear IssueまたはWhereiamのGitHub Issueを起点とする実装・修正・調査とその再開' \
+    'Linear IssueまたはWhereiamのGitHub Issueに基づく実装・修正・調査とその再開' \
     'Harness、移行管理、他案件は常にLinear' \
     '他方へ代替起票しない' \
     'ローカル環境・リモート環境ともに `$implementation` を使う' \
@@ -18,7 +18,7 @@ for required in \
     }
 done
 
-[ "$(grep -Ec '^[-] Whereiam製品固有の新規起票先は [*][*](Linear|GitHub)[*][*]。' "$SOURCE")" = 1 ] || {
+[ "$(grep -Ec '^[-] Whereiam製品固有の新規起票先は [*][*]GitHub[*][*]。' "$SOURCE")" = 1 ] || {
     echo 'Whereiamの起票先を一意に設定してください' >&2
     exit 1
 }

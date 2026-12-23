@@ -46,3 +46,31 @@ assert any(
     for paragraph in paragraphs
 )
 assert re.search(r"(?:next actor|次の担当|次に行動する担当)", text, re.IGNORECASE)
+
+# Check the published routing examples against the common destination setting.
+instructions = (ROOT / "custom-instructions/openai-instructions.md").read_text(encoding="utf-8")
+implementation = (ROOT / "skills/implementation/SKILL.md").read_text(encoding="utf-8")
+for document in (instructions, text, implementation):
+    for term in ("変更対象・目的・完了条件", "分割して相互参照", "管理先と識別子"):
+        assert term in document, f"Missing routing rule: {term}"
+for document in (instructions, text):
+    for term in ("会話中の製品名や発見場所で決めず", "一意なら自律的に起票", "曖昧な場合だけ本人に確認"):
+        assert term in document, f"Missing decision rule: {term}"
+
+destinations = re.findall(r"Whereiam製品固有の新規起票先は \*\*(\w+)\*\*", instructions)
+assert destinations == ["GitHub"], destinations
+examples = re.findall(r"^\| ([^|]+) \| ([^|]+) \|$", text, re.MULTILINE)
+for scenario, expected in (
+    ("レビュー画面", "GitHub"),
+    ("固有のCI", "GitHub"),
+    ("Harnessの不具合", "Linear"),
+    ("課題管理方法", "Linear"),
+    ("共通開発基盤", "Linear"),
+    ("独立して必要", "分割して相互参照"),
+    ("調査後も不明", "本人に確認"),
+):
+    matches = [route for case, route in examples if scenario in case]
+    assert len(matches) == 1, (scenario, matches)
+    actual = destinations[0] if matches[0] == "製品の新規起票先" else matches[0]
+    assert actual == expected, (scenario, actual, expected)
+print("[PASS] seven issue routing examples agree with the configured destination")
