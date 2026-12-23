@@ -9,7 +9,7 @@
 
 ## 実装ワークフローの振り分け
 
-- 既存の `HIR-N` はLinear、`wia#N` は非公開の `hnishim/whereiam` のIssueを開く。数字・`#N` だけなら両方を読み取り、候補を示して確認するまで書き込まない。作業場所から推測しない。
+- 既存の `HIR-N` はLinear、`wia#N` は非公開の `hnishim/whereiam` のIssueを開く。数字・`#N` だけなら会話の文脈や取得した課題情報から一意に特定できれば続行する。曖昧な場合のみ両方の候補を示して本人に確認する。作業場所から推測しない。
 - Whereiam製品固有の新規起票先は **Linear**。HIR-660の切替承認後にこの設定だけを **GitHub** に変更する。Harness、移行管理、他案件は常にLinear。新規と追加作業には `$create-issue` を使い、失敗時に他方へ代替起票しない。
 - Linear IssueまたはWhereiamのGitHub Issueを起点とする実装・修正・調査とその再開には、ローカル環境・リモート環境ともに `$implementation` を使う。
 
