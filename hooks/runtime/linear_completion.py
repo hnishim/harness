@@ -71,6 +71,17 @@ def delivery(plan, *, automatic=False):
     for directory in destinations:
         root = Path(directory)
         require(root.is_absolute() and root.is_dir(), "実利用先を確認してください")
+        # hooks-setup links the Codex hooks directory to Harness hooks/runtime.
+        hooks = root / "hooks"
+        linked_runtime = False
+        if root == home() and hooks.is_symlink() and any(p.startswith(b"hooks/") for p in paths):
+            runtime = hooks.resolve(strict=True)
+            linked_runtime = (runtime.parts[-2:] == ("hooks", "runtime")
+                              and b"worktree " + os.fsencode(runtime.parents[1])
+                              in git("worktree", "list", "--porcelain", "-z").split(b"\0"))
+            if linked_runtime:
+                require((runtime / "linear_completion.py").is_file(),
+                        f"実利用先の {hooks / 'linear_completion.py'} を確認してください")
         entries = git("ls-tree", "-rz", candidate, "--", *paths)
         expected = {}
         for entry in entries.split(b"\0")[:-1]:
@@ -80,6 +91,11 @@ def delivery(plan, *, automatic=False):
             expected[path] = (mode, blob)
         for path in paths:
             file = root / os.fsdecode(path)
+            if linked_runtime:
+                if path == b"hooks/README.md" and expected.get(path, (None,))[0] == b"100644":
+                    continue  # Published documentation outside the installed runtime.
+                if path.startswith(b"hooks/runtime/"):
+                    file = hooks / os.fsdecode(path[len(b"hooks/runtime/"):])
             reason = f"実利用先の {file} が候補と一致しません。反映結果と後続変更を照合してください"
             if path not in expected:
                 require(not os.path.lexists(file), reason)
